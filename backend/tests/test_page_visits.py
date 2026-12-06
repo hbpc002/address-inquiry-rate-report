@@ -1,0 +1,275 @@
+import os
+import sys
+from datetime import datetime, timedelta
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+os.environ.setdefault('DATABASE_URL', 'postgresql://postgres:admin123%40kf@localhost:5432/schedule_test')
+
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from app.models.database import Base, SessionLocal, engine, init_db
+from app.models.user import User
+from app.models.click_event import ClickEvent
+from app.models.page_visit import PageVisit
+from app.main import app
+from app.core.security import get_current_user
+from app.core.permissions import get_default_permissions
+
+_admin_user = {
+    "id": 1,
+    "username": "admin",
+    "display_name": "管理员",
+    "role": "admin",
+    "is_system": True,
+    "permissions": "{}",
+}
+
+_user_view = {
+    "id": 2,
+    "username": "leader",
+    "display_name": "组长",
+    "role": "leader",
+    "is_system": False,
+    "permissions": '{"access_stats.view": true}',
+}
+
+_user_view_all = {
+    "id": 2,
+    "username": "leader",
+    "display_name": "组长",
+    "role": "leader",
+    "is_system": False,
+    "permissions": '{"access_stats.view": true, "access_stats.view_all": true, "access_stats.export": true}',
+}
+
+_user_no_permission = {
+    "id": 2,
+    "username": "leader",
+    "display_name": "组长",
+    "role": "leader",
+    "is_system": False,
+    "permissions": "{}",
+}
+
+
+def _as(user):
+    app.dependency_overrides[get_current_user] = lambda: user
+
+
+app.dependency_overrides[get_current_user] = lambda: _admin_user
+client = TestClient(app)
+
+
+def setup_module():
+    Base.metadata.drop_all(bind=engine)
+    init_db()
+    db = SessionLocal()
+    try:
+        for user in (
+            User(id=1, username="admin", password_hash="x", display_name="管理员", role="admin", is_active=True),
+            User(id=2, username="leader", password_hash="x", display_name="组长", role="leader", is_active=True),
+        ):
+            db.add(user)
+        db.commit()
+    finally:
+        db.close()
+
+
+def teardown_module():
+    app.dependency_overrides.clear()
+
+
+def _clean():
+    db = SessionLocal()
+    try:
+        db.execute(text("DELETE FROM click_events"))
+        db.execute(text("DELETE FROM page_visits"))
+        db.commit()
+    finally:
+        db.close()
+
+
+def _enter(page_key="employees", page_title="员工管理", tab_key=None, tab_title=None):
+    return client.post("/api/visits/enter", json={
+        "session_id": "s1",
+        "page_key": page_key,
+        "page_path": f"/{page_key}",
+        "page_title": page_title,
+        "tab_key": tab_key,
+        "tab_title": tab_title,
+    })
+
+
+class TestPageVisits:
+
+    def setup_method(self):
+        _as(_admin_user)
+        _clean()
+
+    def test_enter_leave_and_record_duration(self):
+        _as(_admin_user)
+        resp = _enter()
+        assert resp.status_code == 200
+        visit_id = resp.json()["id"]
+
+        db = SessionLocal()
+        try:
+            visit = db.query(PageVisit).filter(PageVisit.id == visit_id).first()
+            visit.enter_at = datetime.now() - timedelta(seconds=120)
+            db.commit()
+        finally:
+            db.close()
+
+        resp = client.post(f"/api/visits/{visit_id}/leave", json={"tab_key": "active", "tab_title": "在职员工"})
+        assert resp.status_code == 200
+        assert resp.json()["duration_seconds"] >= 115
+
+        resp = client.get("/api/visits/records")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["total"] == 1
+        item = data["items"][0]
+        assert item["username"] == "admin"
+        assert item["system_role"] == "admin"
+        assert item["page_title"] == "员工管理"
+        assert item["tab_title"] == "在职员工"
+        assert item["leave_at"] is not None
+
+    def test_heartbeat_and_stale_close(self):
+        _as(_admin_user)
+        visit_id = _enter(page_key="reports", page_title="考勤报表").json()["id"]
+
+        db = SessionLocal()
+        try:
+            visit = db.query(PageVisit).filter(PageVisit.id == visit_id).first()
+            visit.enter_at = datetime.now() - timedelta(hours=2)
+            visit.last_seen_at = datetime.now() - timedelta(hours=1)
+            db.commit()
+        finally:
+            db.close()
+
+        resp = client.get("/api/visits/records")
+        assert resp.status_code == 200
+        item = resp.json()["items"][0]
+        assert item["is_open"] is False
+        assert item["duration_seconds"] >= 3500
+
+        visit_id2 = _enter(page_key="schedules", page_title="排班管理").json()["id"]
+        resp = client.post(f"/api/visits/{visit_id2}/heartbeat", json={"tab_key": "x", "tab_title": "X"})
+        assert resp.status_code == 200
+
+    def test_stats_pages_users_and_export(self):
+        _as(_admin_user)
+        visit_id = _enter(page_key="employees", page_title="员工管理", tab_key="active", tab_title="在职员工").json()["id"]
+        client.post(f"/api/visits/{visit_id}/leave")
+        _enter(page_key="reports", page_title="考勤报表").json()
+
+        stats = client.get("/api/visits/stats").json()
+        assert stats["total_visits"] == 2
+        assert stats["unique_users"] == 1
+        assert len(stats["top_pages"]) >= 2
+        assert stats["daily_trend"]
+
+        pages = client.get("/api/visits/pages").json()
+        assert any(p["page_key"] == "employees" for p in pages)
+
+        users = client.get("/api/visits/users").json()
+        assert any(u["id"] == 1 for u in users)
+
+        export = client.get("/api/visits/export")
+        assert export.status_code == 200
+        assert "访问人" in export.content.decode("utf-8-sig")
+
+    def test_data_scope_requires_view_all(self):
+        _as(_admin_user)
+        _enter(page_key="employees", page_title="员工管理")
+        _as(_user_view)
+        _enter(page_key="reports", page_title="考勤报表")
+
+        resp = client.get("/api/visits/records")
+        assert resp.status_code == 200
+        assert resp.json()["total"] == 1
+        assert resp.json()["items"][0]["username"] == "leader"
+
+        resp = client.get("/api/visits/export")
+        assert resp.status_code == 403
+
+        _as(_admin_user)
+        assert client.get("/api/visits/records").json()["total"] == 2
+
+        _as(_user_view_all)
+        assert client.get("/api/visits/records").json()["total"] == 2
+        assert client.get("/api/visits/export").status_code == 200
+
+    def test_no_permission_is_forbidden(self):
+        _as(_user_no_permission)
+        assert client.get("/api/visits/records").status_code == 403
+        assert client.get("/api/visits/stats").status_code == 403
+        assert client.get("/api/visits/clicks").status_code == 403
+
+    def test_click_batch_grouping_and_context(self):
+        _as(_admin_user)
+        visit_id = _enter(page_key="reports", page_title="考勤报表", tab_key="daily", tab_title="日报表").json()["id"]
+        events = []
+        for idx in range(3):
+            events.append({
+                "session_id": "s1",
+                "visit_id": visit_id,
+                "page_key": "reports",
+                "page_path": "/reports",
+                "page_title": "考勤报表",
+                "tab_key": "daily",
+                "tab_title": "日报表",
+                "event_key": "reports.export",
+                "event_label": "导出",
+                "event_context": {"row": "E001", "index": idx},
+                "event_type": "click",
+            })
+        events.append({
+            "session_id": "s1",
+            "visit_id": visit_id,
+            "page_key": "reports",
+            "page_title": "考勤报表",
+            "event_key": "chart:reports.daily_trend:出勤",
+            "event_label": "图表-日报表-每日出勤趋势-12-05",
+            "event_context": {"seriesName": "出勤", "name": "12-05", "dataIndex": 1},
+            "event_type": "chart",
+        })
+
+        resp = client.post("/api/visits/clicks", json={"events": events})
+        assert resp.status_code == 200
+        assert resp.json()["inserted"] == 4
+
+        grouped = client.get("/api/visits/clicks", params={"group_by": "user_event"}).json()
+        assert grouped["total"] == 2
+        export_row = next(i for i in grouped["items"] if i["event_key"] == "reports.export")
+        assert export_row["click_count"] == 3
+
+        by_event = client.get("/api/visits/clicks", params={"group_by": "event"}).json()
+        assert by_event["total"] == 2
+
+        detail = client.get("/api/visits/clicks", params={"group_by": "detail"}).json()
+        assert detail["total"] == 4
+        assert any(i["event_context"] == {"row": "E001", "index": 0} for i in detail["items"])
+
+        click_stats = client.get("/api/visits/clicks/stats").json()
+        assert click_stats["total_clicks"] == 4
+        assert click_stats["unique_users"] == 1
+        assert click_stats["top_events"][0]["event_key"] == "reports.export"
+        assert click_stats["top_charts"][0]["event_key"].startswith("chart:")
+
+        export = client.get("/api/visits/clicks/export")
+        assert export.status_code == 200
+        assert "点击功能" in export.content.decode("utf-8-sig")
+
+    def test_default_permissions_do_not_hardcode_manager(self):
+        manager_perms = get_default_permissions("manager")
+        user_perms = get_default_permissions("user")
+        admin_perms = get_default_permissions("admin")
+        assert manager_perms["access_stats.view"] is False
+        assert manager_perms["access_stats.view_all"] is False
+        assert manager_perms["access_stats.export"] is False
+        assert user_perms["access_stats.view"] is False
+        assert admin_perms["access_stats.view"] is True

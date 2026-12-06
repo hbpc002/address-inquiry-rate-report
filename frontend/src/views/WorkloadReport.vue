@@ -6,7 +6,7 @@
           <span>{{ ui.labels.workload_report }}</span>
           <span>
             <el-button v-if="userStore.hasPermission('workload_report.screenshot')" type="primary" size="small" :loading="screenshotLoading" @click="handleScreenshot">截图导出</el-button>
-            <el-button v-if="userStore.hasPermission('workload_report.export')" type="success" size="small" @click="handleExport">导出</el-button>
+            <el-button v-if="userStore.hasPermission('workload_report.export')" type="success" size="small" data-track-key="workload_report.export" data-track-label="导出" @click="handleExport">导出</el-button>
             <el-button v-if="userStore.hasPermission('workload_report.export')" type="warning" size="small" @click="handleExportFiltered">导出筛选</el-button>
           </span>
         </div>
@@ -63,7 +63,7 @@
           <span style="margin-left: 4px">月</span>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadData">查询</el-button>
+          <el-button type="primary" data-track-key="workload_report.query" data-track-label="查询" @click="loadData">查询</el-button>
           <el-button @click="columnSelectorVisible = true">自定义列</el-button>
         </el-form-item>
       </el-form>
@@ -118,7 +118,7 @@
             </div>
             <el-row>
               <el-col :span="8">
-                <Echart :options="teamChartOptions" height="280px" @click="handlePieClick" />
+                <Echart :options="teamChartOptions" height="280px" track-key="workload.team_pie" track-label="团队管理-班组产量占比" @click="handlePieClick" />
               </el-col>
               <el-col :span="16">
                 <el-table v-if="viewMode === 'team'" :data="classFilter ? classFilteredRanking : teamRanking" size="small" border stripe max-height="280" @row-click="handleTeamRowClick">
@@ -289,17 +289,17 @@
         <el-row :gutter="12" class="detail-charts" style="margin-bottom: 16px">
           <el-col :span="8">
             <el-card shadow="hover">
-              <Echart :options="personalCallTicketOptions" height="280px" />
+              <Echart :options="personalCallTicketOptions" height="280px" track-key="workload.personal_ticket" track-label="个人详情-接话与工单" />
             </el-card>
           </el-col>
           <el-col :span="8">
             <el-card shadow="hover">
-              <Echart :options="personalWorkUtilOptions" height="280px" />
+              <Echart :options="personalWorkUtilOptions" height="280px" track-key="workload.personal_util" track-label="个人详情-工时利用率" />
             </el-card>
           </el-col>
           <el-col :span="8">
             <el-card shadow="hover">
-              <Echart :options="personalAvgCallOptions" height="280px" />
+              <Echart :options="personalAvgCallOptions" height="280px" track-key="workload.personal_avg_call" track-label="个人详情-平均通话" />
             </el-card>
           </el-col>
         </el-row>

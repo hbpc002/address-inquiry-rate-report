@@ -13,7 +13,7 @@
             <template v-if="activeTab === 'active'">
               <el-button v-if="userStore.hasPermission('employees.export')" @click="handleExport">导出员工</el-button>
               <el-button v-if="userStore.hasPermission('employees.upload')" type="success" @click="importVisible = true">导入员工</el-button>
-              <el-button v-if="userStore.hasPermission('employees.create')" type="primary" @click="handleAdd">新增员工</el-button>
+              <el-button v-if="userStore.hasPermission('employees.create')" type="primary" data-track-key="employees.create" data-track-label="新增员工" @click="handleAdd">新增员工</el-button>
             </template>
             <template v-else>
               <el-button v-if="userStore.hasPermission('employees.export')" @click="handleExport">导出员工</el-button>
@@ -53,8 +53,8 @@
               </el-select>
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="loadData">查询</el-button>
-              <el-button @click="resetForm">重置</el-button>
+              <el-button type="primary" data-track-key="employees.query" data-track-label="查询" @click="loadData">查询</el-button>
+              <el-button data-track-key="employees.reset" data-track-label="重置" @click="resetForm">重置</el-button>
             </el-form-item>
           </el-form>
 
@@ -90,8 +90,8 @@
             <el-table-column label="操作" width="160">
               <template #default="{ row }">
                 <template v-if="isRowWritable(row)">
-                  <el-button v-if="userStore.hasPermission('employees.edit')" type="primary" link @click="handleEdit(row)">编辑</el-button>
-                  <el-button v-if="userStore.hasPermission('employees.delete')" type="danger" link @click="handleDelete(row)">删除</el-button>
+                  <el-button v-if="userStore.hasPermission('employees.edit')" type="primary" link data-track-key="employees.edit" data-track-label="编辑" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleEdit(row)">编辑</el-button>
+                  <el-button v-if="userStore.hasPermission('employees.delete')" type="danger" link data-track-key="employees.delete" data-track-label="删除" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleDelete(row)">删除</el-button>
                 </template>
                 <el-tag v-else type="info" size="small">只读</el-tag>
               </template>
@@ -123,8 +123,8 @@
               </el-select>
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="loadData">查询</el-button>
-              <el-button @click="resetRecycleSearch">重置</el-button>
+              <el-button type="primary" data-track-key="employees.query" data-track-label="查询" @click="loadData">查询</el-button>
+              <el-button data-track-key="employees.reset" data-track-label="重置" @click="resetRecycleSearch">重置</el-button>
             </el-form-item>
           </el-form>
 
@@ -156,8 +156,8 @@
             <el-table-column label="操作" width="180">
               <template #default="{ row }">
                 <template v-if="isRowWritable(row)">
-                  <el-button v-if="userStore.hasPermission('employees.restore')" type="primary" link @click="handleRestore(row)">恢复</el-button>
-                  <el-button v-if="userStore.hasPermission('employees.delete')" type="danger" link @click="handleHardDelete(row)">彻底删除</el-button>
+                  <el-button v-if="userStore.hasPermission('employees.restore')" type="primary" link data-track-key="employees.restore" data-track-label="恢复" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleRestore(row)">恢复</el-button>
+                  <el-button v-if="userStore.hasPermission('employees.delete')" type="danger" link data-track-key="employees.hard_delete" data-track-label="彻底删除" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleHardDelete(row)">彻底删除</el-button>
                 </template>
                 <el-tag v-else type="info" size="small">只读</el-tag>
               </template>
@@ -217,7 +217,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button data-track-key="employees.cancel" data-track-label="取消" @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" @click="handleSubmit">确定</el-button>
       </template>
     </el-dialog>
@@ -240,8 +240,8 @@
         </template>
       </el-upload>
       <template #footer>
-        <el-button @click="importVisible = false">取消</el-button>
-        <el-button type="primary" :loading="uploading" @click="handleImport">导入</el-button>
+        <el-button data-track-key="employees.cancel" data-track-label="取消" @click="importVisible = false">取消</el-button>
+        <el-button type="primary" :loading="uploading" data-track-key="employees.upload" data-track-label="导入" @click="handleImport">导入</el-button>
       </template>
     </el-dialog>
   </div>
@@ -254,6 +254,7 @@ import { useUserStore } from '../stores/user'
 import { useUiConfigStore } from '../stores/uiConfig'
 import { deptShort, teamKey } from '../utils/teamIdentity'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useTabVisit } from '../utils/visitTracker'
 
 const userStore = useUserStore()
 const ui = useUiConfigStore()
@@ -293,6 +294,7 @@ const isEdit = ref(false)
 const selectedIds = ref([])
 
 const activeTab = ref('active')
+useTabVisit(activeTab, { active: '在职员工', recycle: '回收站' })
 
 const searchForm = reactive({ search: '', team: '', dept: '', role: '' })
 const recycleSearch = reactive({ search: '', team: '', dept: '' })

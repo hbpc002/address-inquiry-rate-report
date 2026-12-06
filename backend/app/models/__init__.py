@@ -19,6 +19,8 @@ from app.models.marketing_opening import MarketingOpeningRecord
 from app.models.llm_provider import LLMProvider, LLMProviderModel
 from app.models.agent_conversation import AgentConversation
 from app.models.agent_message import AgentMessage
+from app.models.page_visit import PageVisit
+from app.models.click_event import ClickEvent
 
 __all__ = [
     "Base",
@@ -46,4 +48,6 @@ __all__ = [
     "LLMProviderModel",
     "AgentConversation",
     "AgentMessage",
+    "PageVisit",
+    "ClickEvent",
 ]

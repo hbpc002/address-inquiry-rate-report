@@ -125,9 +125,9 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button size="small" @click="dialogVisible = false">取消</el-button>
+        <el-button size="small" data-track-key="agent.cancel" data-track-label="取消" @click="dialogVisible = false">取消</el-button>
         <el-button size="small" @click="testForm">测试连接</el-button>
-        <el-button type="primary" size="small" @click="save">保存</el-button>
+        <el-button type="primary" size="small" data-track-key="agent.save" data-track-label="保存" @click="save">保存</el-button>
       </template>
     </el-dialog>
   </div>

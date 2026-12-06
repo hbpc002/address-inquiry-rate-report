@@ -139,7 +139,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="targetDialogVisible = false">取消</el-button>
+        <el-button data-track-key="salary_config.cancel" data-track-label="取消" @click="targetDialogVisible = false">取消</el-button>
         <el-button type="primary" @click="confirmTarget">确定</el-button>
       </template>
     </el-dialog>

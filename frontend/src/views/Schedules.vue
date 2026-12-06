@@ -41,8 +41,8 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadData">查询</el-button>
-          <el-button @click="resetSearch">重置</el-button>
+          <el-button type="primary" data-track-key="schedules.query" data-track-label="查询" @click="loadData">查询</el-button>
+          <el-button data-track-key="schedules.reset" data-track-label="重置" @click="resetSearch">重置</el-button>
         </el-form-item>
       </el-form>
 
@@ -112,8 +112,8 @@
         <el-table-column label="操作" width="150">
           <template #default="{ row }">
             <template v-if="row._isFirst">
-              <el-button v-if="userStore.hasPermission('schedules.edit')" type="primary" link @click="handleEdit(row)">编辑</el-button>
-              <el-button v-if="userStore.hasPermission('schedules.delete')" type="danger" link @click="handleDelete(row)">删除</el-button>
+              <el-button v-if="userStore.hasPermission('schedules.edit')" type="primary" link data-track-key="schedules.edit" data-track-label="编辑" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleEdit(row)">编辑</el-button>
+              <el-button v-if="userStore.hasPermission('schedules.delete')" type="danger" link data-track-key="schedules.delete" data-track-label="删除" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleDelete(row)">删除</el-button>
             </template>
           </template>
         </el-table-column>
@@ -153,8 +153,8 @@
         </el-tag>
       </div>
       <template #footer>
-        <el-button @click="closeImport">取消</el-button>
-        <el-button type="primary" :loading="uploading" @click="handleImport">导入</el-button>
+        <el-button data-track-key="schedules.cancel" data-track-label="取消" @click="closeImport">取消</el-button>
+        <el-button type="primary" :loading="uploading" data-track-key="schedules.upload" data-track-label="导入" @click="handleImport">导入</el-button>
       </template>
     </el-dialog>
 
@@ -198,7 +198,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button data-track-key="schedules.cancel" data-track-label="取消" @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" @click="handleSubmit">确定</el-button>
       </template>
     </el-dialog>
@@ -207,7 +207,7 @@
     <el-dialog v-model="deleteByDateVisible" title="按日期删除" width="360px">
       <el-date-picker v-model="deleteDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width: 100%" />
       <template #footer>
-        <el-button @click="deleteByDateVisible = false">取消</el-button>
+        <el-button data-track-key="schedules.cancel" data-track-label="取消" @click="deleteByDateVisible = false">取消</el-button>
         <el-button type="danger" :loading="deletingByDate" @click="handleDeleteByDate">确认删除</el-button>
       </template>
     </el-dialog>

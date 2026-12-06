@@ -22,8 +22,8 @@
               </el-select>
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="loadEmployeeEfficiency">查询</el-button>
-              <el-button v-if="userStore.hasPermission('reports.efficiency_export')" type="success" @click="handleExport('employee')">导出</el-button>
+              <el-button type="primary" data-track-key="efficiency.query" data-track-label="查询" @click="loadEmployeeEfficiency">查询</el-button>
+              <el-button v-if="userStore.hasPermission('reports.efficiency_export')" type="success" data-track-key="efficiency.export" data-track-label="导出" @click="handleExport('employee')">导出</el-button>
             </el-form-item>
           </el-form>
 
@@ -61,12 +61,12 @@
           <el-row :gutter="20" v-if="empData.length" style="margin-bottom: 20px">
             <el-col :span="12">
               <el-card shadow="hover">
-                <Echart :options="empEfficiencyOptions" :height="280" />
+                <Echart :options="empEfficiencyOptions" :height="280" track-key="efficiency.emp_efficiency" track-label="员工效能-工时效率" />
               </el-card>
             </el-col>
             <el-col :span="12">
               <el-card shadow="hover">
-                <Echart :options="empAttendanceOptions" :height="280" />
+                <Echart :options="empAttendanceOptions" :height="280" track-key="efficiency.emp_attendance" track-label="员工效能-出勤率" />
               </el-card>
             </el-col>
           </el-row>
@@ -125,8 +125,8 @@
               <el-date-picker v-model="searchWarn.year_month" type="month" value-format="YYYY-MM" />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="loadWarnings">查询</el-button>
-              <el-button v-if="userStore.hasPermission('reports.efficiency_export')" type="success" @click="handleExport('warning')">导出</el-button>
+              <el-button type="primary" data-track-key="efficiency.query" data-track-label="查询" @click="loadWarnings">查询</el-button>
+              <el-button v-if="userStore.hasPermission('reports.efficiency_export')" type="success" data-track-key="efficiency.export" data-track-label="导出" @click="handleExport('warning')">导出</el-button>
             </el-form-item>
           </el-form>
 
@@ -179,15 +179,15 @@
               </el-select>
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="loadRanking">查询</el-button>
-              <el-button v-if="userStore.hasPermission('reports.efficiency_export')" type="success" @click="handleExport('ranking')">导出</el-button>
+              <el-button type="primary" data-track-key="efficiency.query" data-track-label="查询" @click="loadRanking">查询</el-button>
+              <el-button v-if="userStore.hasPermission('reports.efficiency_export')" type="success" data-track-key="efficiency.export" data-track-label="导出" @click="handleExport('ranking')">导出</el-button>
             </el-form-item>
           </el-form>
 
           <el-row :gutter="20" v-if="rankingData.length" style="margin-bottom: 20px">
             <el-col :span="24">
               <el-card shadow="hover">
-                <Echart :options="rankingChartOptions" :height="300" />
+                <Echart :options="rankingChartOptions" :height="300" track-key="efficiency.ranking" track-label="效能排名" />
               </el-card>
             </el-col>
           </el-row>
@@ -250,15 +250,15 @@
               </el-select>
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="loadTrend">查询</el-button>
-              <el-button v-if="userStore.hasPermission('reports.efficiency_export')" type="success" @click="handleExport('trend')">导出</el-button>
+              <el-button type="primary" data-track-key="efficiency.query" data-track-label="查询" @click="loadTrend">查询</el-button>
+              <el-button v-if="userStore.hasPermission('reports.efficiency_export')" type="success" data-track-key="efficiency.export" data-track-label="导出" @click="handleExport('trend')">导出</el-button>
             </el-form-item>
           </el-form>
 
           <el-row :gutter="20" v-if="trendData.length" style="margin-bottom: 20px">
             <el-col :span="24">
               <el-card shadow="hover">
-                <Echart :options="trendChartOptions" :height="350" />
+                <Echart :options="trendChartOptions" :height="350" track-key="efficiency.trend" track-label="趋势分析" />
               </el-card>
             </el-col>
           </el-row>
@@ -311,11 +311,11 @@
       <el-row :gutter="20" style="margin-top: 20px">
         <el-col :span="12">
           <div style="margin-bottom: 10px; text-align: center; font-size: 14px; color: #606266">工时趋势</div>
-          <Echart :options="detailHoursOptions" :height="250" />
+          <Echart :options="detailHoursOptions" :height="250" track-key="efficiency.detail_hours" track-label="效能详情-工时趋势" />
         </el-col>
         <el-col :span="12">
           <div style="margin-bottom: 10px; text-align: center; font-size: 14px; color: #606266">考勤状态</div>
-          <Echart :options="detailStatusOptions" :height="250" />
+          <Echart :options="detailStatusOptions" :height="250" track-key="efficiency.detail_status" track-label="效能详情-考勤状态" />
         </el-col>
       </el-row>
 
@@ -380,8 +380,8 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="adjustDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleAdjust">确认</el-button>
+        <el-button data-track-key="efficiency.cancel" data-track-label="取消" @click="adjustDialogVisible = false">取消</el-button>
+        <el-button type="primary" data-track-key="efficiency.confirm" data-track-label="确认" @click="handleAdjust">确认</el-button>
       </template>
     </el-dialog>
   </div>
@@ -399,9 +399,11 @@ import { createLineOptions, createBarOptions, createPieOptions, createHorizontal
 import { usePersistedFilters } from '../composables/usePersistedFilters'
 import FieldFilterPanel from '../components/FieldFilterPanel.vue'
 import { useFieldFilter } from '../composables/useFieldFilter'
+import { useTabVisit } from '../utils/visitTracker'
 
 const savedTab = sessionStorage.getItem('efficiency-active-tab')
 const activeTab = ref(savedTab || 'employee')
+useTabVisit(activeTab, { employee: '员工效能', warning: '效能预警', ranking: '效能排名', trend: '趋势分析' })
 watch(activeTab, (val) => {
   sessionStorage.setItem('efficiency-active-tab', val)
 })

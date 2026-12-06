@@ -47,7 +47,7 @@
           <span class="tip">0 表示永久保留；置顶会话不会被自动清理，默认 180 天</span>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+          <el-button type="primary" :loading="saving" data-track-key="agent.save" data-track-label="保存" @click="save">保存</el-button>
           <el-button @click="resetDefaults">恢复默认</el-button>
         </el-form-item>
       </el-form>

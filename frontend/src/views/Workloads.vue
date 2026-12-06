@@ -27,8 +27,8 @@
           <el-input v-model="searchForm.batch" placeholder="批次号" clearable style="width: 120px" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadData">查询</el-button>
-          <el-button @click="resetSearch">重置</el-button>
+          <el-button type="primary" data-track-key="workload.query" data-track-label="查询" @click="loadData">查询</el-button>
+          <el-button data-track-key="workload.reset" data-track-label="重置" @click="resetSearch">重置</el-button>
         </el-form-item>
       </el-form>
 
@@ -56,7 +56,7 @@
         </el-table-column>
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="userStore.hasPermission('workload.delete')" type="danger" link @click="handleDelete(row)">删除</el-button>
+            <el-button v-if="userStore.hasPermission('workload.delete')" type="danger" link data-track-key="workload.delete" data-track-label="删除" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleDelete(row)">删除</el-button>
             <el-button v-if="userStore.hasPermission('workload.delete')" type="danger" link @click="handleDeleteBatchByValue(row.import_batch)">删除本批次</el-button>
           </template>
         </el-table-column>
@@ -78,7 +78,7 @@
         </el-checkbox>
       </el-checkbox-group>
       <template #footer>
-        <el-button @click="selectedColumns = []; columnSelectorVisible = false">取消</el-button>
+        <el-button data-track-key="workload.cancel" data-track-label="取消" @click="selectedColumns = []; columnSelectorVisible = false">取消</el-button>
         <el-button @click="columnSelectorVisible = false">确定</el-button>
       </template>
     </el-dialog>
@@ -106,15 +106,15 @@
         </el-tag>
       </div>
       <template #footer>
-        <el-button @click="closeDialog">取消</el-button>
-        <el-button type="primary" :loading="uploading" @click="handleUpload">导入</el-button>
+        <el-button data-track-key="workload.cancel" data-track-label="取消" @click="closeDialog">取消</el-button>
+        <el-button type="primary" :loading="uploading" data-track-key="workload.upload" data-track-label="导入" @click="handleUpload">导入</el-button>
       </template>
     </el-dialog>
 
     <el-dialog v-model="deleteByDateVisible" title="按日期删除" width="360px">
       <el-date-picker v-model="deleteDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width: 100%" />
       <template #footer>
-        <el-button @click="deleteByDateVisible = false">取消</el-button>
+        <el-button data-track-key="workload.cancel" data-track-label="取消" @click="deleteByDateVisible = false">取消</el-button>
         <el-button type="danger" :loading="deletingByDate" @click="handleDeleteByDate">确认删除</el-button>
       </template>
     </el-dialog>

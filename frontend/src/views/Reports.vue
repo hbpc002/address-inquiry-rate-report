@@ -44,8 +44,8 @@
               </el-select>
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="loadDaily">查询</el-button>
-              <el-button @click="resetDaily">重置</el-button>
+              <el-button type="primary" data-track-key="reports.query" data-track-label="查询" @click="loadDaily">查询</el-button>
+              <el-button data-track-key="reports.reset" data-track-label="重置" @click="resetDaily">重置</el-button>
             </el-form-item>
           </el-form>
 
@@ -88,13 +88,13 @@
           <el-row :gutter="20" v-if="dailyData.length" style="margin-bottom: 20px">
             <el-col :span="12">
               <el-card shadow="hover">
-                <Echart :options="dailyChartOptions" :height="'280px'" @click="handleDailyChartClick" />
+                <Echart :options="dailyChartOptions" :height="'280px'" track-key="reports.daily_trend" track-label="日报表-每日出勤趋势" @click="handleDailyChartClick" />
               </el-card>
             </el-col>
             <el-col :span="12">
               <el-card shadow="hover">
                 <div style="margin-bottom: 10px; text-align: center; font-size: 14px; color: #606266">部门出勤对比</div>
-                <Echart :options="dailyDeptOptions" :height="'250px'" @click="handleDeptChartClick" />
+                <Echart :options="dailyDeptOptions" :height="'250px'" track-key="reports.daily_dept" track-label="日报表-部门出勤对比" @click="handleDeptChartClick" />
               </el-card>
             </el-col>
           </el-row>
@@ -188,8 +188,8 @@
               </el-select>
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="loadMonthly">查询</el-button>
-              <el-button @click="resetMonthly">重置</el-button>
+              <el-button type="primary" data-track-key="reports.query" data-track-label="查询" @click="loadMonthly">查询</el-button>
+              <el-button data-track-key="reports.reset" data-track-label="重置" @click="resetMonthly">重置</el-button>
             </el-form-item>
           </el-form>
 
@@ -234,12 +234,12 @@
                     <el-radio-button value="line">折线图</el-radio-button>
                   </el-radio-group>
                 </div>
-                <Echart :options="monthlyDeptOptions" :height="'250px'" @click="handleDeptChartClick" />
+                <Echart :options="monthlyDeptOptions" :height="'250px'" track-key="reports.monthly_dept" track-label="月度汇总-部门工时对比" @click="handleDeptChartClick" />
               </el-card>
             </el-col>
             <el-col :span="12">
               <el-card shadow="hover">
-                <Echart :options="monthlyOvertimeOptions" :height="'280px'" @click="handleOvertimeChartClick" />
+                <Echart :options="monthlyOvertimeOptions" :height="'280px'" track-key="reports.monthly_overtime" track-label="月度汇总-加班趋势" @click="handleOvertimeChartClick" />
               </el-card>
             </el-col>
           </el-row>
@@ -320,8 +320,8 @@
               </el-select>
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="loadRange">查询</el-button>
-              <el-button @click="resetRange">重置</el-button>
+              <el-button type="primary" data-track-key="reports.query" data-track-label="查询" @click="loadRange">查询</el-button>
+              <el-button data-track-key="reports.reset" data-track-label="重置" @click="resetRange">重置</el-button>
             </el-form-item>
           </el-form>
 
@@ -359,12 +359,12 @@
           <el-row :gutter="20" v-if="rangeData.length" style="margin-bottom: 20px">
             <el-col :span="12">
               <el-card shadow="hover">
-                <Echart :options="rangeDeptOptions" :height="'280px'" @click="handleDeptChartClick" />
+                <Echart :options="rangeDeptOptions" :height="'280px'" track-key="reports.range_dept" track-label="自定义时段-部门工时对比" @click="handleDeptChartClick" />
               </el-card>
             </el-col>
             <el-col :span="12">
               <el-card shadow="hover">
-                <Echart :options="rangeStatusOptions" :height="'280px'" @click="handleRangeStatusClick" />
+                <Echart :options="rangeStatusOptions" :height="'280px'" track-key="reports.range_status" track-label="自定义时段-考勤状态" @click="handleRangeStatusClick" />
               </el-card>
             </el-col>
           </el-row>
@@ -419,7 +419,7 @@
               <el-date-picker v-model="searchRank.year_month" type="month" value-format="YYYY-MM" />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="loadRanking">查询</el-button>
+              <el-button type="primary" data-track-key="reports.query" data-track-label="查询" @click="loadRanking">查询</el-button>
             </el-form-item>
           </el-form>
 
@@ -436,7 +436,7 @@
           <el-row :gutter="20" v-if="rankingData.length" style="margin-bottom: 20px">
             <el-col :span="24">
               <el-card shadow="hover">
-                <Echart :options="rankingChartOptions" :height="'300px'" @click="handleRankingChartClick" />
+                <Echart :options="rankingChartOptions" :height="'300px'" track-key="reports.ranking" track-label="班组排名" @click="handleRankingChartClick" />
               </el-card>
             </el-col>
           </el-row>
@@ -485,7 +485,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="exportDialogVisible = false">取消</el-button>
+        <el-button data-track-key="reports.cancel" data-track-label="取消" @click="exportDialogVisible = false">取消</el-button>
         <el-button type="primary" @click="confirmExport">确定导出</el-button>
       </template>
     </el-dialog>
@@ -500,7 +500,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="recalculateDialogVisible = false">取消</el-button>
+        <el-button data-track-key="reports.cancel" data-track-label="取消" @click="recalculateDialogVisible = false">取消</el-button>
         <el-button type="warning" :loading="recalculating" @click="confirmRecalculate">开始重算</el-button>
       </template>
     </el-dialog>
@@ -554,9 +554,11 @@ import { usePersistedFilters } from '../composables/usePersistedFilters'
 import { useFieldAnnotations } from '../composables/useFieldAnnotations'
 import FieldFilterPanel from '../components/FieldFilterPanel.vue'
 import { useFieldFilter } from '../composables/useFieldFilter'
+import { useTabVisit } from '../utils/visitTracker'
 
 const savedTab = sessionStorage.getItem('reports-active-tab')
 const activeTab = ref(savedTab || 'daily')
+useTabVisit(activeTab, { daily: '日报表', month: '月度汇总', daterange: '自定义时间段', ranking: '班组排名' })
 watch(activeTab, (val) => {
   sessionStorage.setItem('reports-active-tab', val)
 })

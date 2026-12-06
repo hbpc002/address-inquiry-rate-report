@@ -8,12 +8,16 @@
             v-if="activeTab !== 'broadband'"
             type="success"
             :loading="saving"
+            data-track-key="marketing_settings.save"
+            data-track-label="保存行分类规则"
             @click="saveRules"
           >保存行分类规则</el-button>
           <el-button
             v-else
             type="success"
             :loading="savingBroadband"
+            data-track-key="marketing_settings.save_broadband"
+            data-track-label="保存宽带规则"
             @click="saveBroadbandRules"
           >保存宽带规则</el-button>
         </div>
@@ -421,7 +425,7 @@
       <template #header>
         <div class="card-header">
           <span>重点业务产品设置</span>
-          <el-button type="success" :loading="savingProducts" @click="saveKeyProducts">保存重点业务产品</el-button>
+          <el-button type="success" :loading="savingProducts" data-track-key="marketing_settings.save_products" data-track-label="保存重点业务产品" @click="saveKeyProducts">保存重点业务产品</el-button>
         </div>
       </template>
 
@@ -455,7 +459,7 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button @click="addEmptyProduct">手动新增</el-button>
+          <el-button data-track-key="marketing_settings.add_product" data-track-label="手动新增" @click="addEmptyProduct">手动新增</el-button>
         </el-form-item>
       </el-form>
 

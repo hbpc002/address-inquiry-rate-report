@@ -8,7 +8,7 @@
               <el-input v-model="searchLog.operation" placeholder="操作类型" clearable />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="loadLogs">查询</el-button>
+              <el-button type="primary" data-track-key="system.query" data-track-label="查询" @click="loadLogs">查询</el-button>
             </el-form-item>
             <el-form-item>
               <el-button v-if="userStore.hasPermission('system.export_logs')" @click="exportLogs">导出日志</el-button>
@@ -80,7 +80,7 @@
           <template #header>
             <div class="card-header">
               <span>更新日志管理</span>
-              <el-button v-if="userStore.hasPermission('system.changelogs')" type="primary" @click="openChangelogCreate">新增日志</el-button>
+              <el-button v-if="userStore.hasPermission('system.changelogs')" type="primary" data-track-key="system.create" data-track-label="新增日志" @click="openChangelogCreate">新增日志</el-button>
             </div>
           </template>
           <el-table :data="changelogs" border stripe>
@@ -114,8 +114,8 @@
               <el-input v-model="uiForm[item.key]" :placeholder="item.placeholder" clearable />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" :loading="savingUiLabels" @click="saveUiLabels">保存</el-button>
-              <el-button @click="refreshUiForm">重置</el-button>
+              <el-button type="primary" :loading="savingUiLabels" data-track-key="system.save" data-track-label="保存" @click="saveUiLabels">保存</el-button>
+              <el-button data-track-key="system.reset" data-track-label="重置" @click="refreshUiForm">重置</el-button>
             </el-form-item>
           </el-form>
         </el-card>
@@ -143,8 +143,8 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="changelogDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="savingChangelog" @click="saveChangelog">保存</el-button>
+        <el-button data-track-key="system.cancel" data-track-label="取消" @click="changelogDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingChangelog" data-track-key="system.save" data-track-label="保存" @click="saveChangelog">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -159,12 +159,14 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import LLMSettings from './LLMSettings.vue'
 import AgentSettings from './AgentSettings.vue'
 import { UI_LABEL_ITEMS, UI_LABEL_KEYS } from '../utils/uiLabels'
+import { useTabVisit } from '../utils/visitTracker'
 
 const userStore = useUserStore()
 const uiConfig = useUiConfigStore()
 const uiLabelItems = UI_LABEL_ITEMS
 
 const activeTab = ref('logs')
+useTabVisit(activeTab, { logs: '操作日志', data: '数据管理', changelogs: '更新日志', ui: '系统配置', llm: '智能体配置' })
 const agentSubTab = ref('providers')
 const logs = ref([])
 const changelogs = ref([])

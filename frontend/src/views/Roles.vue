@@ -4,7 +4,7 @@
       <template #header>
         <div class="card-header">
           <span>{{ ui.labels.roles }}</span>
-          <el-button v-if="userStore.hasPermission('roles.manage')" type="primary" @click="handleAdd">新增角色</el-button>
+          <el-button v-if="userStore.hasPermission('roles.manage')" type="primary" data-track-key="roles.create" data-track-label="新增角色" @click="handleAdd">新增角色</el-button>
         </div>
       </template>
 
@@ -49,8 +49,8 @@
         <el-table-column label="操作" width="280">
           <template #default="{ row }">
             <el-button v-if="userStore.hasPermission('roles.manage') && !row.is_system" type="primary" link @click="handleAssign(row)">分配人员</el-button>
-            <el-button v-if="userStore.hasPermission('roles.manage') && !row.is_system" type="primary" link @click="handleEdit(row)">编辑</el-button>
-            <el-button v-if="userStore.hasPermission('roles.manage') && !row.is_system" type="danger" link @click="handleDelete(row)">删除</el-button>
+            <el-button v-if="userStore.hasPermission('roles.manage') && !row.is_system" type="primary" link data-track-key="roles.edit" data-track-label="编辑" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleEdit(row)">编辑</el-button>
+            <el-button v-if="userStore.hasPermission('roles.manage') && !row.is_system" type="danger" link data-track-key="roles.delete" data-track-label="删除" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -146,7 +146,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button data-track-key="roles.cancel" data-track-label="取消" @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" @click="handleSubmit">确定</el-button>
       </template>
     </el-dialog>
@@ -173,7 +173,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="assignDialogVisible = false">取消</el-button>
+        <el-button data-track-key="roles.cancel" data-track-label="取消" @click="assignDialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="assignLoading" @click="handleAssignSubmit">确定</el-button>
       </template>
     </el-dialog>

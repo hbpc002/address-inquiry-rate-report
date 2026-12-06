@@ -45,6 +45,8 @@ def init_db():
     from app.models.llm_provider import LLMProvider
     from app.models.agent_conversation import AgentConversation
     from app.models.agent_message import AgentMessage
+    from app.models.page_visit import PageVisit
+    from app.models.click_event import ClickEvent
 
     Base.metadata.create_all(bind=engine)
     _migrate_db()

@@ -87,12 +87,12 @@
         <el-table-column label="操作" width="180">
           <template #default="{ row }">
             <template v-if="row.editing">
-              <el-button type="primary" link @click="handleSave(row)">保存</el-button>
-              <el-button link @click="handleCancel(row)">取消</el-button>
+              <el-button type="primary" link data-track-key="work_hour_settings.save" data-track-label="保存" @click="handleSave(row)">保存</el-button>
+              <el-button link data-track-key="work_hour_settings.cancel" data-track-label="取消" @click="handleCancel(row)">取消</el-button>
             </template>
             <template v-else>
-              <el-button v-if="userStore.hasPermission('work_hour_settings.edit')" type="primary" link @click="handleEdit(row)">编辑</el-button>
-              <el-button v-if="userStore.hasPermission('work_hour_settings.delete') && row.has_threshold" type="danger" link @click="handleDelete(row)">删除</el-button>
+              <el-button v-if="userStore.hasPermission('work_hour_settings.edit')" type="primary" link data-track-key="work_hour_settings.edit" data-track-label="编辑" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleEdit(row)">编辑</el-button>
+              <el-button v-if="userStore.hasPermission('work_hour_settings.delete') && row.has_threshold" type="danger" link data-track-key="work_hour_settings.delete" data-track-label="删除" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleDelete(row)">删除</el-button>
             </template>
           </template>
         </el-table-column>
@@ -119,7 +119,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button data-track-key="work_hour_settings.cancel" data-track-label="取消" @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" @click="handleSubmit">确定</el-button>
       </template>
     </el-dialog>

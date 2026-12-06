@@ -11,7 +11,9 @@ const props = defineProps({
   width: { type: String, default: '100%' },
   height: { type: String, default: '400px' },
   autoResize: { type: Boolean, default: true },
-  clickable: { type: Boolean, default: true }
+  clickable: { type: Boolean, default: true },
+  trackKey: { type: String, default: '' },
+  trackLabel: { type: String, default: '' }
 })
 
 const emit = defineEmits(['click', 'dblclick'])
@@ -34,13 +36,48 @@ function onPointerDown(e) {
   downPos = { x: e.clientX, y: e.clientY }
 }
 
+function chartFallbackLabel() {
+  const card = chartRef.value?.closest('.el-card')
+  const header = card?.querySelector('.el-card__header')
+  const text = String(header?.textContent || '').replace(/\s+/g, ' ').trim()
+  if (text) return text
+  return String(props.options?.title?.text || '')
+}
+
+function dispatchTrack(params) {
+  if (!params || !params.componentType) return
+  const key = props.trackKey || props.options?.title?.text || chartFallbackLabel() || 'chart'
+  const label = props.trackLabel || chartFallbackLabel() || String(props.options?.title?.text || '图表')
+  const seriesName = params.seriesName || ''
+  const pointName = params.name || ''
+  const eventKey = `chart:${String(key)}${seriesName ? `:${seriesName}` : ''}`
+  const eventLabel = String(label) + (pointName ? `-${pointName}` : '')
+  const value = params.value
+  const eventContext = {
+    seriesName: seriesName || null,
+    name: pointName || null,
+    dataIndex: params.dataIndex ?? null,
+    componentType: params.componentType || null,
+    value: value && typeof value === 'object' ? value : value ?? null
+  }
+  try {
+    window.dispatchEvent(new CustomEvent('app:track-click', {
+      detail: { eventKey, eventLabel, eventContext, eventType: 'chart' }
+    }))
+  } catch {
+    // ignore
+  }
+}
+
 function onNativeClick(e) {
   if (!downPos) return
   const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y)
   downPos = null
   if (dist > CLICK_SLOP) return
   if (lastZrClick && Date.now() - lastZrClick.time <= 150) {
-    emit('click', lastZrClick.params)
+    const params = lastZrClick.params
+    emit('click', params)
+    dispatchTrack(params)
     lastZrClick = null
   } else {
     emit('click', { componentType: null, offsetX: e.offsetX, offsetY: e.offsetY })

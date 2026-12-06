@@ -47,8 +47,8 @@
           <el-input v-model="searchForm.batch" placeholder="批次号" clearable style="width: 110px" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="handleSearch">查询</el-button>
-          <el-button @click="resetSearch">重置</el-button>
+          <el-button type="primary" data-track-key="marketing.query" data-track-label="查询" @click="handleSearch">查询</el-button>
+          <el-button data-track-key="marketing.reset" data-track-label="重置" @click="resetSearch">重置</el-button>
         </el-form-item>
       </el-form>
 
@@ -78,7 +78,7 @@
         <el-table-column prop="import_batch" label="批次" width="90" />
         <el-table-column label="操作" width="80" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="userStore.hasPermission('marketing.delete')" type="danger" link @click="handleDelete(row)">删除</el-button>
+            <el-button v-if="userStore.hasPermission('marketing.delete')" type="danger" link data-track-key="marketing.delete" data-track-label="删除" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -114,15 +114,15 @@
         </el-tag>
       </div>
       <template #footer>
-        <el-button @click="closeDialog">取消</el-button>
-        <el-button type="primary" :loading="uploading" @click="handleUpload">导入</el-button>
+        <el-button data-track-key="marketing.cancel" data-track-label="取消" @click="closeDialog">取消</el-button>
+        <el-button type="primary" :loading="uploading" data-track-key="marketing.upload" data-track-label="导入" @click="handleUpload">导入</el-button>
       </template>
     </el-dialog>
 
     <el-dialog v-model="deleteByDateVisible" title="按竣工日期删除" width="360px">
       <el-date-picker v-model="deleteDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width: 100%" />
       <template #footer>
-        <el-button @click="deleteByDateVisible = false">取消</el-button>
+        <el-button data-track-key="marketing.cancel" data-track-label="取消" @click="deleteByDateVisible = false">取消</el-button>
         <el-button type="danger" :loading="deletingByDate" @click="handleDeleteByDate">确认删除</el-button>
       </template>
     </el-dialog>

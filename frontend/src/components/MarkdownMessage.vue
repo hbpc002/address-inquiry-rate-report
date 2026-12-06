@@ -2,7 +2,7 @@
   <div class="markdown-body">
     <div v-html="html" ref="root"></div>
     <div v-if="chart" class="chart-block">
-      <Echart :options="chart" :height="chartHeight" />
+      <Echart :options="chart" :height="chartHeight" track-key="agent.chart" track-label="智能体图表" />
     </div>
   </div>
 </template>

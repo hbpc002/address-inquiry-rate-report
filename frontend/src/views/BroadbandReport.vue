@@ -5,8 +5,8 @@
         <div class="card-header">
           <span>{{ pageTitle }}</span>
           <span>
-            <el-button size="small" @click="router.push('/broadband-compare')">下单/竣工对比</el-button>
-            <el-button v-if="userStore.hasPermission('broadband_report.export')" type="success" size="small" @click="handleExport">导出</el-button>
+            <el-button size="small" data-track-key="broadband_report.compare" data-track-label="下单/竣工对比" @click="router.push('/broadband-compare')">下单/竣工对比</el-button>
+            <el-button v-if="userStore.hasPermission('broadband_report.export')" type="success" size="small" data-track-key="broadband_report.export" data-track-label="导出" @click="handleExport">导出</el-button>
           </span>
         </div>
       </template>
@@ -56,8 +56,8 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadData">查询</el-button>
-          <el-button @click="resetFilters">重置</el-button>
+          <el-button type="primary" data-track-key="broadband_report.query" data-track-label="查询" @click="loadData">查询</el-button>
+          <el-button data-track-key="broadband_report.reset" data-track-label="重置" @click="resetFilters">重置</el-button>
         </el-form-item>
       </el-form>
 
@@ -89,7 +89,7 @@
               <el-statistic title="总积分" :value="stats.total_points" :precision="0" />
               <el-statistic title="平均成功率(%)" :value="avgSuccessRate" :precision="2" />
             </div>
-            <Echart :options="scatterOptions" :height="scatterHeight" @click="toggleScatterFocus" />
+            <Echart :options="scatterOptions" :height="scatterHeight" track-key="broadband.scatter" track-label="宽带营销画像-员工散点" @click="toggleScatterFocus" />
           </div>
           <el-card v-else shadow="hover">
             <div class="scatter-toolbar">
@@ -102,7 +102,7 @@
                 <el-option v-for="(f, key) in SCATTER_AXIS_FIELDS" :key="key" :label="f.label" :value="key" />
               </el-select>
             </div>
-            <Echart :options="scatterOptions" :height="scatterHeight" @click="toggleScatterFocus" />
+            <Echart :options="scatterOptions" :height="scatterHeight" track-key="broadband.scatter" track-label="宽带营销画像-员工散点" @click="toggleScatterFocus" />
           </el-card>
         </el-col>
       </el-row>
@@ -110,7 +110,7 @@
       <el-row :gutter="20" v-if="tableData.length">
         <el-col :span="8">
           <el-card shadow="hover">
-            <Echart :options="teamChartOptions" height="360px" @click="handlePieClick" />
+            <Echart :options="teamChartOptions" height="360px" track-key="broadband.team_pie" track-label="宽带营销画像-班组占比" @click="handlePieClick" />
           </el-card>
         </el-col>
         <el-col :span="16">

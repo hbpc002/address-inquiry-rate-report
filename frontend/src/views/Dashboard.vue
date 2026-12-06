@@ -8,7 +8,7 @@
           <span class="report-count" v-if="stats.latest_attendance + stats.latest_leave + stats.latest_timeoff + stats.latest_absent > 0">
             （最新日出勤 {{ stats.latest_attendance }} / 请假 {{ stats.latest_leave }} / 休息 {{ stats.latest_timeoff }} / 缺勤 {{ stats.latest_absent }}）
           </span>
-          <el-button v-if="userStore.hasPermission('reports.dashboard_export')" type="success" size="small" @click="exportDashboard">导出</el-button>
+          <el-button v-if="userStore.hasPermission('reports.dashboard_export')" type="success" size="small" data-track-key="dashboard.export" data-track-label="导出" @click="exportDashboard">导出</el-button>
         </div>
         <div style="display:flex;align-items:center;gap:12px">
           <el-date-picker v-model="yearMonth" type="month" value-format="YYYY-MM" placeholder="选择月份" size="small" style="width:140px" @change="onMonthChange" />
@@ -29,12 +29,12 @@
     <el-row :gutter="12" style="margin-top:20px">
       <el-col :span="12">
         <el-card><template #header><span>工时完成趋势</span></template>
-          <Echart :options="hoursTrendOptions" :height="320" @click="handleTrendClick" />
+          <Echart :options="hoursTrendOptions" :height="320" track-key="dashboard.hours_trend" track-label="仪表盘-工时完成趋势" @click="handleTrendClick" />
         </el-card>
       </el-col>
       <el-col :span="12">
         <el-card><template #header><span>工时分布</span></template>
-          <Echart :options="hoursDistOptions" :height="320" @click="handleDistClick" />
+          <Echart :options="hoursDistOptions" :height="320" track-key="dashboard.hours_dist" track-label="仪表盘-工时分布" @click="handleDistClick" />
         </el-card>
       </el-col>
     </el-row>
@@ -43,14 +43,14 @@
       <el-col :span="12">
         <el-card><template #header><span>每日产量趋势</span></template>
           <ChartPanel fullscreenable>
-            <Echart :options="dailyProdOptions" :height="320" @click="handleDailyProdClick" />
+            <Echart :options="dailyProdOptions" :height="320" track-key="dashboard.daily_prod" track-label="仪表盘-每日产量趋势" @click="handleDailyProdClick" />
           </ChartPanel>
         </el-card>
       </el-col>
       <el-col :span="12">
         <el-card><template #header><span>班组综合对比</span></template>
           <ChartPanel fullscreenable>
-            <Echart :options="mergedTeamOptions" :height="320" />
+            <Echart :options="mergedTeamOptions" :height="320" track-key="dashboard.team_compare" track-label="仪表盘-班组综合对比" />
           </ChartPanel>
         </el-card>
       </el-col>
@@ -76,8 +76,8 @@
                 <el-radio-button value="freq">频次</el-radio-button>
               </el-radio-group>
             </div>
-            <Echart v-if="stateTab === 'trend'" ref="stateChartRef" :options="dailyStateOptions" :height="320" @click="handleDailyStateClick" />
-            <Echart v-else :options="teamStateOptions" :height="300" @click="handleTeamStateClick" />
+            <Echart v-if="stateTab === 'trend'" ref="stateChartRef" :options="dailyStateOptions" :height="320" track-key="dashboard.state_trend" track-label="仪表盘-休息示忙趋势" @click="handleDailyStateClick" />
+            <Echart v-else :options="teamStateOptions" :height="300" track-key="dashboard.state_team" track-label="仪表盘-休息示忙班组对比" @click="handleTeamStateClick" />
           </ChartPanel>
         </el-card>
       </el-col>
@@ -198,6 +198,7 @@ const userStore = useUserStore()
 import Echart from '../components/Echart.vue'
 import ChartPanel from '../components/ChartPanel.vue'
 import { downloadBlob } from '../utils/download'
+import { useTabVisit } from '../utils/visitTracker'
 
 
 const stats = ref({
@@ -238,6 +239,7 @@ const stateMetric = ref('count')
 const stateDetailVisible = ref(false)
 const stateDetailDate = ref('')
 const stateDetailTab = ref('team')
+useTabVisit(stateDetailTab, { team: '班组汇总', person: '个人明细' })
 const stateDayItems = ref([])
 const stateTeamDetailVisible = ref(false)
 const stateTeamDetailTitle = ref('')

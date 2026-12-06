@@ -30,6 +30,7 @@ DEFAULT_UI_LABELS = {
     "marketing_opening": "开口率明细",
     "marketing_opening_report": "开口率报表",
     "reports": "考勤报表",
+    "access_stats": "访问统计",
     "menu_data": "数据管理",
     "schedules": "排班管理",
     "employees": "员工管理",
@@ -61,6 +62,7 @@ class UILabelsIn(BaseModel):
     marketing_opening: Optional[str] = None
     marketing_opening_report: Optional[str] = None
     reports: Optional[str] = None
+    access_stats: Optional[str] = None
     menu_data: Optional[str] = None
     schedules: Optional[str] = None
     employees: Optional[str] = None

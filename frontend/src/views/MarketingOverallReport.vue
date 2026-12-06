@@ -25,7 +25,7 @@
           <el-date-picker v-model="searchForm.end_date" type="date" value-format="YYYY-MM-DD" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadData">查询</el-button>
+          <el-button type="primary" data-track-key="marketing_overall.query" data-track-label="查询" @click="loadData">查询</el-button>
         </el-form-item>
       </el-form>
 

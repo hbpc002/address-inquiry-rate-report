@@ -47,8 +47,8 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="handleSearch">查询</el-button>
-          <el-button @click="resetSearch">重置</el-button>
+          <el-button type="primary" data-track-key="training_records.query" data-track-label="查询" @click="handleSearch">查询</el-button>
+          <el-button data-track-key="training_records.reset" data-track-label="重置" @click="resetSearch">重置</el-button>
         </el-form-item>
       </el-form>
 
@@ -96,7 +96,7 @@
         </el-table-column>
         <el-table-column v-if="userStore.hasPermission('training_records.delete')" label="操作" width="60" fixed="right">
           <template #default="{ row }">
-            <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
+            <el-button type="danger" link data-track-key="training_records.delete" data-track-label="删除" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -142,7 +142,7 @@
         将创建 {{ batchForm.selectedEmps.length * batchForm.dates.length }} 条记录
       </div>
        <template #footer>
-         <el-button @click="batchDialogVisible = false">取消</el-button>
+         <el-button data-track-key="training_records.cancel" data-track-label="取消" @click="batchDialogVisible = false">取消</el-button>
          <el-button type="primary" :loading="submitting" @click="handleBatchCreate" :disabled="!canSubmit">确认录入</el-button>
        </template>
      </el-dialog>
@@ -163,7 +163,7 @@
         </template>
       </el-upload>
       <template #footer>
-        <el-button @click="importVisible = false">取消</el-button>
+        <el-button data-track-key="training_records.cancel" data-track-label="取消" @click="importVisible = false">取消</el-button>
         <el-button type="primary" :loading="importing" @click="handleImport" :disabled="!importFile">确认导入</el-button>
       </template>
     </el-dialog>

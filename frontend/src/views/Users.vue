@@ -19,8 +19,8 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadData">查询</el-button>
-          <el-button @click="resetForm">重置</el-button>
+          <el-button type="primary" data-track-key="users.query" data-track-label="查询" @click="loadData">查询</el-button>
+          <el-button data-track-key="users.reset" data-track-label="重置" @click="resetForm">重置</el-button>
         </el-form-item>
       </el-form>
 
@@ -57,9 +57,9 @@
         </el-table-column>
         <el-table-column label="操作" width="200">
           <template #default="{ row }">
-            <el-button v-if="userStore.hasPermission('users.manage')" type="primary" link @click="handleEdit(row)">编辑</el-button>
+            <el-button v-if="userStore.hasPermission('users.manage')" type="primary" link data-track-key="users.edit" data-track-label="编辑" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleEdit(row)">编辑</el-button>
             <el-button v-if="userStore.hasPermission('users.manage')" type="warning" link @click="handleResetPwd(row)">重置密码</el-button>
-            <el-button v-if="userStore.hasPermission('users.manage') && row.is_active" type="danger" link @click="handleDelete(row)">禁用</el-button>
+            <el-button v-if="userStore.hasPermission('users.manage') && row.is_active" type="danger" link data-track-key="users.delete" data-track-label="禁用" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleDelete(row)">禁用</el-button>
             <el-button v-if="userStore.hasPermission('users.manage') && !row.is_active" type="success" link @click="handleEnable(row)">启用</el-button>
           </template>
         </el-table-column>
@@ -91,8 +91,8 @@
         </template>
       </el-upload>
       <template #footer>
-        <el-button @click="importVisible = false">取消</el-button>
-        <el-button type="primary" :loading="importing" @click="handleImport">导入</el-button>
+        <el-button data-track-key="users.cancel" data-track-label="取消" @click="importVisible = false">取消</el-button>
+        <el-button type="primary" :loading="importing" data-track-key="users.upload" data-track-label="导入" @click="handleImport">导入</el-button>
       </template>
     </el-dialog>
 
@@ -124,7 +124,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button data-track-key="users.cancel" data-track-label="取消" @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" @click="handleSubmit">确定</el-button>
       </template>
     </el-dialog>

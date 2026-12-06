@@ -227,6 +227,17 @@ export const PERMISSION_REGISTRY = {
       "config": "界面名称配置"
     }
   },
+  "access_stats": {
+    "label": "访问统计",
+    "group": "系统管理",
+    "order": 54,
+    "default_roles": [],
+    "permissions": {
+      "view": "查看",
+      "view_all": "查看全部人员",
+      "export": "导出"
+    }
+  },
   "users": {
     "label": "用户管理",
     "group": "系统管理",
@@ -306,8 +317,11 @@ export function getDefaultPermissions(roleName) {
 
   const result = {}
   for (const [page, info] of Object.entries(PERMISSION_REGISTRY)) {
+    const defaultRoles = info.default_roles
     for (const action of Object.keys(info.permissions)) {
-      if (action === 'view') {
+      if (defaultRoles !== undefined) {
+        result[`${page}.${action}`] = defaultRoles.includes(roleName)
+      } else if (action === 'view') {
         result[`${page}.${action}`] = !adminOnlyViews.has(page)
       } else if (adminOnlyActions.has(action)) {
         result[`${page}.${action}`] = false

@@ -124,7 +124,7 @@ def test_default_labels_module_constant():
     assert set(DEFAULT_UI_LABELS.keys()) == {
         "project_name", "dashboard", "checkin_report", "workload_report",
         "broadband_report", "marketing_report", "marketing_overall_report",
-        "marketing_orders", "marketing_settings", "marketing_opening", "marketing_opening_report", "reports", "menu_data",
+        "marketing_orders", "marketing_settings", "marketing_opening", "marketing_opening_report", "reports", "access_stats", "menu_data",
         "schedules", "employees", "checkins", "training_records", "workload",
         "broadband_orders", "menu_system", "system", "users", "roles",
         "work_hour_settings", "salary_config", "field_annotations", "agent",

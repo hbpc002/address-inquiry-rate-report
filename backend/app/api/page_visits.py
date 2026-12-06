@@ -1,0 +1,1047 @@
+import csv
+import io
+from datetime import date, datetime, time as dt_time, timedelta
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session
+
+from app.core.security import check_permission, get_current_user, require_permission
+from app.models.click_event import ClickEvent
+from app.models.database import get_db
+from app.models.page_visit import PageVisit
+from app.models.role import Role
+from app.models.user import User
+
+router = APIRouter(prefix="/api/visits", tags=["访问统计"])
+
+IDLE_TIMEOUT = timedelta(minutes=30)
+MAX_PAGE_SIZE = 200
+MAX_CLICK_BATCH = 200
+MAX_EXPORT_ROWS = 20000
+
+
+class VisitEnterRequest(BaseModel):
+    session_id: str
+    page_key: str
+    page_path: Optional[str] = None
+    page_title: Optional[str] = None
+    tab_key: Optional[str] = None
+    tab_title: Optional[str] = None
+
+
+class VisitUpdateRequest(BaseModel):
+    tab_key: Optional[str] = None
+    tab_title: Optional[str] = None
+
+
+class ClickEventIn(BaseModel):
+    session_id: Optional[str] = None
+    visit_id: Optional[int] = None
+    page_key: Optional[str] = None
+    page_path: Optional[str] = None
+    page_title: Optional[str] = None
+    tab_key: Optional[str] = None
+    tab_title: Optional[str] = None
+    event_key: str
+    event_label: Optional[str] = None
+    event_context: Optional[Any] = None
+    event_type: Optional[str] = "click"
+
+
+class ClickBatchRequest(BaseModel):
+    events: list[ClickEventIn]
+
+
+def _parse_dt(value: Optional[str], end_of_day: bool = False) -> Optional[datetime]:
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        raw = str(value).strip()
+        if not raw:
+            return None
+        if len(raw) == 10:
+            try:
+                d = date.fromisoformat(raw)
+            except ValueError:
+                raise HTTPException(status_code=400, detail="时间格式不正确")
+            return datetime.combine(d, dt_time.max if end_of_day else dt_time.min)
+        try:
+            dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="时间格式不正确")
+    if dt.tzinfo is not None:
+        dt = dt.astimezone().replace(tzinfo=None)
+    return dt
+
+
+def _snapshot(current_user: dict) -> dict:
+    return {
+        "user_id": current_user["id"],
+        "username": current_user.get("username") or "",
+        "display_name": current_user.get("display_name"),
+        "system_role": current_user.get("role"),
+    }
+
+
+def _calc_duration(enter_at: Optional[datetime], last_seen_at: Optional[datetime], now: datetime) -> int:
+    if not enter_at:
+        return 0
+    last_seen = last_seen_at or enter_at
+    effective_end = min(now, last_seen + IDLE_TIMEOUT)
+    if effective_end < enter_at:
+        return 0
+    return int((effective_end - enter_at).total_seconds())
+
+
+def _close_stale_visits(db: Session, now: Optional[datetime] = None) -> None:
+    now = now or datetime.now()
+    cutoff = now - IDLE_TIMEOUT
+    rows = (
+        db.query(PageVisit)
+        .filter(PageVisit.leave_at.is_(None), PageVisit.last_seen_at < cutoff)
+        .all()
+    )
+    if not rows:
+        return
+    for visit in rows:
+        end = visit.last_seen_at or visit.enter_at or now
+        visit.leave_at = end
+        visit.duration_seconds = max(0, int((end - visit.enter_at).total_seconds())) if visit.enter_at else 0
+    db.commit()
+
+
+def _require_access_view(current_user: dict) -> None:
+    require_permission(current_user, "access_stats.view")
+
+
+def _can_view_all(current_user: dict) -> bool:
+    return check_permission(current_user, "access_stats.view_all")
+
+
+def _apply_scope(query, model, current_user: dict):
+    if not _can_view_all(current_user):
+        query = query.filter(model.user_id == current_user["id"])
+    return query
+
+
+def _apply_visit_filters(
+    query,
+    start_at: Optional[datetime],
+    end_at: Optional[datetime],
+    user_id: Optional[int],
+    system_role: Optional[str],
+    page_key: Optional[str],
+    tab_key: Optional[str],
+    keyword: Optional[str],
+):
+    if start_at:
+        query = query.filter(PageVisit.enter_at >= start_at)
+    if end_at:
+        query = query.filter(PageVisit.enter_at <= end_at)
+    if user_id:
+        query = query.filter(PageVisit.user_id == user_id)
+    if system_role:
+        query = query.filter(PageVisit.system_role == system_role)
+    if page_key:
+        query = query.filter(PageVisit.page_key == page_key)
+    if tab_key:
+        query = query.filter(PageVisit.tab_key == tab_key)
+    if keyword:
+        like = f"%{keyword}%"
+        query = query.filter(
+            or_(
+                PageVisit.username.like(like),
+                PageVisit.display_name.like(like),
+                PageVisit.page_title.like(like),
+                PageVisit.tab_title.like(like),
+            )
+        )
+    return query
+
+
+def _apply_click_filters(
+    query,
+    start_at: Optional[datetime],
+    end_at: Optional[datetime],
+    user_id: Optional[int],
+    system_role: Optional[str],
+    page_key: Optional[str],
+    tab_key: Optional[str],
+    event_key: Optional[str],
+    keyword: Optional[str],
+):
+    if start_at:
+        query = query.filter(ClickEvent.event_time >= start_at)
+    if end_at:
+        query = query.filter(ClickEvent.event_time <= end_at)
+    if user_id:
+        query = query.filter(ClickEvent.user_id == user_id)
+    if system_role:
+        query = query.filter(ClickEvent.system_role == system_role)
+    if page_key:
+        query = query.filter(ClickEvent.page_key == page_key)
+    if tab_key:
+        query = query.filter(ClickEvent.tab_key == tab_key)
+    if event_key:
+        query = query.filter(ClickEvent.event_key == event_key)
+    if keyword:
+        like = f"%{keyword}%"
+        query = query.filter(
+            or_(
+                ClickEvent.username.like(like),
+                ClickEvent.display_name.like(like),
+                ClickEvent.page_title.like(like),
+                ClickEvent.tab_title.like(like),
+                ClickEvent.event_key.like(like),
+                ClickEvent.event_label.like(like),
+            )
+        )
+    return query
+
+
+def _iso(value: Optional[datetime]) -> Optional[str]:
+    return value.isoformat() if value else None
+
+
+def _visit_dict(visit: PageVisit, now: datetime) -> dict:
+    duration = visit.duration_seconds or 0
+    is_open = visit.leave_at is None
+    if is_open:
+        duration = _calc_duration(visit.enter_at, visit.last_seen_at, now)
+    return {
+        "id": visit.id,
+        "session_id": visit.session_id,
+        "user_id": visit.user_id,
+        "username": visit.username,
+        "display_name": visit.display_name,
+        "system_role": visit.system_role,
+        "page_key": visit.page_key,
+        "page_path": visit.page_path,
+        "page_title": visit.page_title,
+        "tab_key": visit.tab_key,
+        "tab_title": visit.tab_title,
+        "enter_at": _iso(visit.enter_at),
+        "last_seen_at": _iso(visit.last_seen_at),
+        "leave_at": _iso(visit.leave_at),
+        "duration_seconds": duration,
+        "is_open": is_open,
+    }
+
+
+def _click_dict(event: ClickEvent) -> dict:
+    return {
+        "id": event.id,
+        "session_id": event.session_id,
+        "visit_id": event.visit_id,
+        "user_id": event.user_id,
+        "username": event.username,
+        "display_name": event.display_name,
+        "system_role": event.system_role,
+        "page_key": event.page_key,
+        "page_path": event.page_path,
+        "page_title": event.page_title,
+        "tab_key": event.tab_key,
+        "tab_title": event.tab_title,
+        "event_key": event.event_key,
+        "event_label": event.event_label,
+        "event_context": event.event_context,
+        "event_type": event.event_type,
+        "event_time": _iso(event.event_time),
+    }
+
+
+@router.post("/enter")
+def enter_page(
+    body: VisitEnterRequest,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    now = datetime.now()
+    _close_stale_visits(db, now)
+    previous = (
+        db.query(PageVisit)
+        .filter(
+            PageVisit.user_id == current_user["id"],
+            PageVisit.session_id == body.session_id,
+            PageVisit.leave_at.is_(None),
+        )
+        .all()
+    )
+    for visit in previous:
+        visit.leave_at = now
+        visit.duration_seconds = _calc_duration(visit.enter_at, visit.last_seen_at, now)
+
+    snapshot = _snapshot(current_user)
+    visit = PageVisit(
+        session_id=body.session_id,
+        page_key=body.page_key,
+        page_path=body.page_path,
+        page_title=body.page_title,
+        tab_key=body.tab_key,
+        tab_title=body.tab_title,
+        enter_at=now,
+        last_seen_at=now,
+        duration_seconds=0,
+        **snapshot,
+    )
+    db.add(visit)
+    db.commit()
+    db.refresh(visit)
+    return {"id": visit.id, "enter_at": _iso(visit.enter_at)}
+
+
+@router.post("/{visit_id}/leave")
+def leave_page(
+    visit_id: int,
+    body: Optional[VisitUpdateRequest] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    visit = (
+        db.query(PageVisit)
+        .filter(PageVisit.id == visit_id, PageVisit.user_id == current_user["id"])
+        .first()
+    )
+    if not visit:
+        raise HTTPException(status_code=404, detail="访问记录不存在")
+    now = datetime.now()
+    if body:
+        if body.tab_key is not None:
+            visit.tab_key = body.tab_key
+        if body.tab_title is not None:
+            visit.tab_title = body.tab_title
+    if visit.leave_at is None:
+        visit.leave_at = now
+        visit.last_seen_at = now
+        visit.duration_seconds = _calc_duration(visit.enter_at, visit.last_seen_at, now)
+        db.commit()
+    return {"id": visit.id, "duration_seconds": visit.duration_seconds or 0}
+
+
+@router.post("/{visit_id}/heartbeat")
+def heartbeat(
+    visit_id: int,
+    body: Optional[VisitUpdateRequest] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    visit = (
+        db.query(PageVisit)
+        .filter(PageVisit.id == visit_id, PageVisit.user_id == current_user["id"])
+        .first()
+    )
+    if not visit:
+        raise HTTPException(status_code=404, detail="访问记录不存在")
+    now = datetime.now()
+    if visit.leave_at is None:
+        visit.last_seen_at = now
+        if body:
+            if body.tab_key is not None:
+                visit.tab_key = body.tab_key
+            if body.tab_title is not None:
+                visit.tab_title = body.tab_title
+        db.commit()
+    return {"id": visit.id, "last_seen_at": _iso(visit.last_seen_at)}
+
+
+@router.post("/{visit_id}/tab")
+def update_tab(
+    visit_id: int,
+    body: VisitUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    visit = (
+        db.query(PageVisit)
+        .filter(PageVisit.id == visit_id, PageVisit.user_id == current_user["id"])
+        .first()
+    )
+    if not visit:
+        raise HTTPException(status_code=404, detail="访问记录不存在")
+    if body.tab_key is not None:
+        visit.tab_key = body.tab_key
+    if body.tab_title is not None:
+        visit.tab_title = body.tab_title
+    visit.last_seen_at = datetime.now()
+    db.commit()
+    return {"id": visit.id, "tab_key": visit.tab_key, "tab_title": visit.tab_title}
+
+
+@router.post("/clicks")
+def report_clicks(
+    body: ClickBatchRequest,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    if len(body.events) > MAX_CLICK_BATCH:
+        raise HTTPException(status_code=400, detail=f"单次最多上报 {MAX_CLICK_BATCH} 条点击")
+    if not body.events:
+        return {"inserted": 0}
+
+    visit_ids = {e.visit_id for e in body.events if e.visit_id}
+    valid_visit_ids = set()
+    if visit_ids:
+        valid_visit_ids = {
+            row[0]
+            for row in db.query(PageVisit.id)
+            .filter(PageVisit.user_id == current_user["id"], PageVisit.id.in_(visit_ids))
+            .all()
+        }
+
+    snapshot = _snapshot(current_user)
+    now = datetime.now()
+    rows = []
+    for event in body.events:
+        if not event.event_key:
+            continue
+        rows.append(
+            ClickEvent(
+                session_id=event.session_id,
+                visit_id=event.visit_id if event.visit_id in valid_visit_ids else None,
+                page_key=event.page_key,
+                page_path=event.page_path,
+                page_title=event.page_title,
+                tab_key=event.tab_key,
+                tab_title=event.tab_title,
+                event_key=event.event_key[:200],
+                event_label=(event.event_label or "")[:200] or None,
+                event_context=event.event_context,
+                event_type=event.event_type or "click",
+                event_time=now,
+                **snapshot,
+            )
+        )
+    if rows:
+        db.add_all(rows)
+        db.commit()
+    return {"inserted": len(rows)}
+
+
+@router.get("/records")
+def get_records(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=MAX_PAGE_SIZE),
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    user_id: Optional[int] = None,
+    system_role: Optional[str] = None,
+    page_key: Optional[str] = None,
+    tab_key: Optional[str] = None,
+    keyword: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    _require_access_view(current_user)
+    now = datetime.now()
+    _close_stale_visits(db, now)
+    start_at = _parse_dt(start_time)
+    end_at = _parse_dt(end_time, end_of_day=True)
+
+    query = _apply_scope(db.query(PageVisit), PageVisit, current_user)
+    query = _apply_visit_filters(
+        query, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
+    )
+    total = query.count()
+    items = (
+        query.order_by(PageVisit.enter_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return {"items": [_visit_dict(item, now) for item in items], "total": total}
+
+
+@router.get("/stats")
+def get_stats(
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    user_id: Optional[int] = None,
+    system_role: Optional[str] = None,
+    page_key: Optional[str] = None,
+    tab_key: Optional[str] = None,
+    keyword: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    _require_access_view(current_user)
+    _close_stale_visits(db)
+    start_at = _parse_dt(start_time)
+    end_at = _parse_dt(end_time, end_of_day=True)
+
+    base = _apply_scope(db.query(PageVisit), PageVisit, current_user)
+    base = _apply_visit_filters(
+        base, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
+    )
+
+    total_visits = base.count()
+    unique_users = (
+        base.with_entities(func.count(func.distinct(PageVisit.user_id))).scalar() or 0
+    )
+    avg_duration = (
+        base.with_entities(func.avg(PageVisit.duration_seconds)).scalar() or 0
+    )
+
+    top_pages = (
+        base.with_entities(
+            PageVisit.page_key,
+            PageVisit.page_title,
+            PageVisit.tab_key,
+            PageVisit.tab_title,
+            func.count(PageVisit.id).label("visits"),
+            func.count(func.distinct(PageVisit.user_id)).label("unique_users"),
+            func.avg(PageVisit.duration_seconds).label("avg_duration"),
+        )
+        .group_by(
+            PageVisit.page_key,
+            PageVisit.page_title,
+            PageVisit.tab_key,
+            PageVisit.tab_title,
+        )
+        .order_by(func.count(PageVisit.id).desc())
+        .limit(10)
+        .all()
+    )
+
+    top_users = (
+        base.with_entities(
+            PageVisit.user_id,
+            PageVisit.username,
+            PageVisit.display_name,
+            PageVisit.system_role,
+            func.count(PageVisit.id).label("visits"),
+            func.avg(PageVisit.duration_seconds).label("avg_duration"),
+        )
+        .group_by(
+            PageVisit.user_id,
+            PageVisit.username,
+            PageVisit.display_name,
+            PageVisit.system_role,
+        )
+        .order_by(func.count(PageVisit.id).desc())
+        .limit(10)
+        .all()
+    )
+
+    role_distribution = (
+        base.with_entities(
+            PageVisit.system_role,
+            func.count(PageVisit.id).label("visits"),
+            func.count(func.distinct(PageVisit.user_id)).label("unique_users"),
+        )
+        .group_by(PageVisit.system_role)
+        .order_by(func.count(PageVisit.id).desc())
+        .all()
+    )
+
+    day_col = func.date(PageVisit.enter_at).label("day")
+    daily_rows = (
+        base.with_entities(
+            day_col,
+            func.count(PageVisit.id).label("visits"),
+            func.count(func.distinct(PageVisit.user_id)).label("unique_users"),
+        )
+        .group_by(day_col)
+        .order_by(day_col)
+        .all()
+    )
+    daily_map = {
+        str(row.day): {
+            "date": str(row.day),
+            "visits": row.visits,
+            "unique_users": row.unique_users,
+        }
+        for row in daily_rows
+    }
+    if start_at and end_at:
+        _fill_daily(daily_map, start_at.date(), end_at.date(), "visits", "unique_users")
+
+    return {
+        "total_visits": total_visits,
+        "unique_users": unique_users,
+        "avg_visits_per_user": round(total_visits / unique_users, 2) if unique_users else 0,
+        "avg_duration_seconds": round(float(avg_duration or 0), 1),
+        "top_pages": [
+            {
+                "page_key": row.page_key,
+                "page_title": row.page_title,
+                "tab_key": row.tab_key,
+                "tab_title": row.tab_title,
+                "visits": row.visits,
+                "unique_users": row.unique_users,
+                "avg_duration_seconds": round(float(row.avg_duration or 0), 1),
+            }
+            for row in top_pages
+        ],
+        "top_users": [
+            {
+                "user_id": row.user_id,
+                "username": row.username,
+                "display_name": row.display_name,
+                "system_role": row.system_role,
+                "visits": row.visits,
+                "avg_duration_seconds": round(float(row.avg_duration or 0), 1),
+            }
+            for row in top_users
+        ],
+        "role_distribution": [
+            {
+                "system_role": row.system_role,
+                "visits": row.visits,
+                "unique_users": row.unique_users,
+            }
+            for row in role_distribution
+        ],
+        "daily_trend": [daily_map[key] for key in sorted(daily_map.keys())],
+    }
+
+
+def _fill_daily(daily_map: dict, start: date, end: date, visits_key: str, users_key: str) -> None:
+    if end < start:
+        return
+    span = (end - start).days
+    if span > 92:
+        return
+    current = start
+    while current <= end:
+        key = current.isoformat()
+        if key not in daily_map:
+            daily_map[key] = {"date": key, visits_key: 0, users_key: 0}
+        current += timedelta(days=1)
+
+
+@router.get("/clicks/stats")
+def get_click_stats(
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    user_id: Optional[int] = None,
+    system_role: Optional[str] = None,
+    page_key: Optional[str] = None,
+    tab_key: Optional[str] = None,
+    event_key: Optional[str] = None,
+    keyword: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    _require_access_view(current_user)
+    start_at = _parse_dt(start_time)
+    end_at = _parse_dt(end_time, end_of_day=True)
+
+    base = _apply_scope(db.query(ClickEvent), ClickEvent, current_user)
+    base = _apply_click_filters(
+        base, start_at, end_at, user_id, system_role, page_key, tab_key, event_key, keyword
+    )
+
+    total_clicks = base.count()
+    unique_users = (
+        base.with_entities(func.count(func.distinct(ClickEvent.user_id))).scalar() or 0
+    )
+
+    top_events = (
+        base.with_entities(
+            ClickEvent.event_key,
+            ClickEvent.event_label,
+            func.count(ClickEvent.id).label("clicks"),
+            func.count(func.distinct(ClickEvent.user_id)).label("unique_users"),
+        )
+        .group_by(ClickEvent.event_key, ClickEvent.event_label)
+        .order_by(func.count(ClickEvent.id).desc())
+        .limit(10)
+        .all()
+    )
+
+    top_users = (
+        base.with_entities(
+            ClickEvent.user_id,
+            ClickEvent.username,
+            ClickEvent.display_name,
+            ClickEvent.system_role,
+            func.count(ClickEvent.id).label("clicks"),
+        )
+        .group_by(
+            ClickEvent.user_id,
+            ClickEvent.username,
+            ClickEvent.display_name,
+            ClickEvent.system_role,
+        )
+        .order_by(func.count(ClickEvent.id).desc())
+        .limit(10)
+        .all()
+    )
+
+    top_charts = (
+        base.with_entities(
+            ClickEvent.event_key,
+            ClickEvent.event_label,
+            func.count(ClickEvent.id).label("clicks"),
+            func.count(func.distinct(ClickEvent.user_id)).label("unique_users"),
+        )
+        .filter(ClickEvent.event_key.like("chart:%"))
+        .group_by(ClickEvent.event_key, ClickEvent.event_label)
+        .order_by(func.count(ClickEvent.id).desc())
+        .limit(10)
+        .all()
+    )
+
+    role_distribution = (
+        base.with_entities(
+            ClickEvent.system_role,
+            func.count(ClickEvent.id).label("clicks"),
+            func.count(func.distinct(ClickEvent.user_id)).label("unique_users"),
+        )
+        .group_by(ClickEvent.system_role)
+        .order_by(func.count(ClickEvent.id).desc())
+        .all()
+    )
+
+    day_col = func.date(ClickEvent.event_time).label("day")
+    daily_rows = (
+        base.with_entities(
+            day_col,
+            func.count(ClickEvent.id).label("clicks"),
+            func.count(func.distinct(ClickEvent.user_id)).label("unique_users"),
+        )
+        .group_by(day_col)
+        .order_by(day_col)
+        .all()
+    )
+    daily_map = {
+        str(row.day): {
+            "date": str(row.day),
+            "clicks": row.clicks,
+            "unique_users": row.unique_users,
+        }
+        for row in daily_rows
+    }
+    if start_at and end_at:
+        _fill_daily(daily_map, start_at.date(), end_at.date(), "clicks", "unique_users")
+
+    return {
+        "total_clicks": total_clicks,
+        "unique_users": unique_users,
+        "avg_clicks_per_user": round(total_clicks / unique_users, 2) if unique_users else 0,
+        "top_events": [
+            {
+                "event_key": row.event_key,
+                "event_label": row.event_label,
+                "clicks": row.clicks,
+                "unique_users": row.unique_users,
+            }
+            for row in top_events
+        ],
+        "top_users": [
+            {
+                "user_id": row.user_id,
+                "username": row.username,
+                "display_name": row.display_name,
+                "system_role": row.system_role,
+                "clicks": row.clicks,
+            }
+            for row in top_users
+        ],
+        "top_charts": [
+            {
+                "event_key": row.event_key,
+                "event_label": row.event_label,
+                "clicks": row.clicks,
+                "unique_users": row.unique_users,
+            }
+            for row in top_charts
+        ],
+        "role_distribution": [
+            {
+                "system_role": row.system_role,
+                "clicks": row.clicks,
+                "unique_users": row.unique_users,
+            }
+            for row in role_distribution
+        ],
+        "daily_trend": [daily_map[key] for key in sorted(daily_map.keys())],
+    }
+
+
+@router.get("/clicks")
+def get_clicks(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=MAX_PAGE_SIZE),
+    group_by: str = Query("user_event"),
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    user_id: Optional[int] = None,
+    system_role: Optional[str] = None,
+    page_key: Optional[str] = None,
+    tab_key: Optional[str] = None,
+    event_key: Optional[str] = None,
+    keyword: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    _require_access_view(current_user)
+    start_at = _parse_dt(start_time)
+    end_at = _parse_dt(end_time, end_of_day=True)
+
+    base = _apply_scope(db.query(ClickEvent), ClickEvent, current_user)
+    base = _apply_click_filters(
+        base, start_at, end_at, user_id, system_role, page_key, tab_key, event_key, keyword
+    )
+
+    if group_by == "detail":
+        total = base.count()
+        rows = (
+            base.order_by(ClickEvent.event_time.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .all()
+        )
+        return {"items": [_click_dict(row) for row in rows], "total": total, "group_by": group_by}
+
+    if group_by == "event":
+        group_cols = [
+            ClickEvent.event_key,
+            ClickEvent.event_label,
+            ClickEvent.page_key,
+            ClickEvent.page_title,
+            ClickEvent.tab_key,
+            ClickEvent.tab_title,
+        ]
+    elif group_by == "user_event":
+        group_cols = [
+            ClickEvent.user_id,
+            ClickEvent.username,
+            ClickEvent.display_name,
+            ClickEvent.system_role,
+            ClickEvent.page_key,
+            ClickEvent.page_title,
+            ClickEvent.tab_key,
+            ClickEvent.tab_title,
+            ClickEvent.event_key,
+            ClickEvent.event_label,
+        ]
+    else:
+        raise HTTPException(status_code=400, detail="不支持的 click group_by")
+
+    grouped = base.with_entities(
+        *group_cols,
+        func.count(ClickEvent.id).label("click_count"),
+        func.count(func.distinct(ClickEvent.user_id)).label("unique_users"),
+        func.min(ClickEvent.event_time).label("first_at"),
+        func.max(ClickEvent.event_time).label("last_at"),
+    ).group_by(*group_cols)
+
+    total = db.query(func.count()).select_from(grouped.subquery()).scalar() or 0
+    rows = (
+        grouped.order_by(func.count(ClickEvent.id).desc(), func.max(ClickEvent.event_time).desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+
+    items = []
+    for row in rows:
+        item = {
+            "click_count": row.click_count,
+            "unique_users": row.unique_users,
+            "first_at": _iso(row.first_at),
+            "last_at": _iso(row.last_at),
+            "page_key": row.page_key,
+            "page_title": row.page_title,
+            "tab_key": row.tab_key,
+            "tab_title": row.tab_title,
+            "event_key": row.event_key,
+            "event_label": row.event_label,
+        }
+        if group_by == "user_event":
+            item.update(
+                {
+                    "user_id": row.user_id,
+                    "username": row.username,
+                    "display_name": row.display_name,
+                    "system_role": row.system_role,
+                }
+            )
+        items.append(item)
+    return {"items": items, "total": total, "group_by": group_by}
+
+
+@router.get("/pages")
+def get_pages(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    _require_access_view(current_user)
+    query = _apply_scope(db.query(PageVisit), PageVisit, current_user)
+    rows = (
+        query.with_entities(
+            PageVisit.page_key,
+            PageVisit.page_title,
+            PageVisit.tab_key,
+            PageVisit.tab_title,
+        )
+        .distinct()
+        .order_by(PageVisit.page_title, PageVisit.tab_title)
+        .all()
+    )
+    return [
+        {
+            "page_key": row.page_key,
+            "page_title": row.page_title,
+            "tab_key": row.tab_key,
+            "tab_title": row.tab_title,
+        }
+        for row in rows
+    ]
+
+
+@router.get("/users")
+def get_visible_users(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    _require_access_view(current_user)
+    if not _can_view_all(current_user):
+        return [
+            {
+                "id": current_user["id"],
+                "username": current_user.get("username"),
+                "display_name": current_user.get("display_name"),
+                "system_role": current_user.get("role"),
+            }
+        ]
+    rows = (
+        db.query(User.id, User.username, User.display_name, User.role, Role.name)
+        .outerjoin(Role, User.role_id == Role.id)
+        .order_by(User.display_name, User.username)
+        .all()
+    )
+    return [
+        {
+            "id": row.id,
+            "username": row.username,
+            "display_name": row.display_name,
+            "system_role": row[4] or row.role,
+        }
+        for row in rows
+    ]
+
+
+def _csv_response(header: list, rows: list, filename: str) -> StreamingResponse:
+    output = io.StringIO()
+    output.write("\ufeff")
+    writer = csv.writer(output)
+    writer.writerow(header)
+    writer.writerows(rows)
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+@router.get("/export")
+def export_visits(
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    user_id: Optional[int] = None,
+    system_role: Optional[str] = None,
+    page_key: Optional[str] = None,
+    tab_key: Optional[str] = None,
+    keyword: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    _require_access_view(current_user)
+    require_permission(current_user, "access_stats.export")
+    now = datetime.now()
+    _close_stale_visits(db, now)
+    start_at = _parse_dt(start_time)
+    end_at = _parse_dt(end_time, end_of_day=True)
+
+    query = _apply_scope(db.query(PageVisit), PageVisit, current_user)
+    query = _apply_visit_filters(
+        query, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
+    )
+    items = query.order_by(PageVisit.enter_at.desc()).limit(MAX_EXPORT_ROWS).all()
+    rows = []
+    for item in items:
+        data = _visit_dict(item, now)
+        rows.append(
+            [
+                data["display_name"] or data["username"],
+                data["username"],
+                data["system_role"],
+                data["page_title"] or data["page_key"],
+                data["tab_title"] or data["tab_key"] or "",
+                data["enter_at"] or "",
+                data["leave_at"] or "",
+                data["duration_seconds"],
+            ]
+        )
+    return _csv_response(
+        ["访问人", "用户名", "角色", "页面", "Tab", "进入时间", "离开时间", "停留秒数"],
+        rows,
+        "access_visits.csv",
+    )
+
+
+@router.get("/clicks/export")
+def export_clicks(
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    user_id: Optional[int] = None,
+    system_role: Optional[str] = None,
+    page_key: Optional[str] = None,
+    tab_key: Optional[str] = None,
+    event_key: Optional[str] = None,
+    keyword: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    _require_access_view(current_user)
+    require_permission(current_user, "access_stats.export")
+    start_at = _parse_dt(start_time)
+    end_at = _parse_dt(end_time, end_of_day=True)
+
+    query = _apply_scope(db.query(ClickEvent), ClickEvent, current_user)
+    query = _apply_click_filters(
+        query, start_at, end_at, user_id, system_role, page_key, tab_key, event_key, keyword
+    )
+    items = query.order_by(ClickEvent.event_time.desc()).limit(MAX_EXPORT_ROWS).all()
+    rows = []
+    for item in items:
+        rows.append(
+            [
+                item.display_name or item.username,
+                item.username,
+                item.system_role,
+                item.page_title or item.page_key or "",
+                item.tab_title or item.tab_key or "",
+                item.event_label or item.event_key,
+                item.event_key,
+                _context_text(item.event_context),
+                _iso(item.event_time) or "",
+            ]
+        )
+    return _csv_response(
+        ["访问人", "用户名", "角色", "页面", "Tab", "点击功能", "事件标识", "上下文", "点击时间"],
+        rows,
+        "access_clicks.csv",
+    )
+
+
+def _context_text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    try:
+        import json
+
+        return json.dumps(value, ensure_ascii=False)
+    except Exception:
+        return str(value)

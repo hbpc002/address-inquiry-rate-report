@@ -4,7 +4,7 @@
       <template #header>
         <div class="card-header">
           <span>{{ ui.labels.checkin_report }}</span>
-          <el-button v-if="userStore.hasPermission('checkin_report.export')" type="success" size="small" @click="handleExport">导出</el-button>
+          <el-button v-if="userStore.hasPermission('checkin_report.export')" type="success" size="small" data-track-key="checkin_report.export" data-track-label="导出" @click="handleExport">导出</el-button>
         </div>
       </template>
 
@@ -54,7 +54,7 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadData">查询</el-button>
+          <el-button type="primary" data-track-key="checkin_report.query" data-track-label="查询" @click="loadData">查询</el-button>
         </el-form-item>
       </el-form>
       </div>
@@ -138,13 +138,13 @@
         <el-col :span="12">
           <el-card shadow="hover">
             <div style="margin-bottom: 6px; font-size: 14px; color: #606266">签入次数区间分布（点击区间筛选）</div>
-            <Echart :options="checkinBucketOptions" height="180px" @click="handleCheckinRangeClick" />
+            <Echart :options="checkinBucketOptions" height="180px" track-key="checkin.bucket" track-label="排班调度-签入次数区间" @click="handleCheckinRangeClick" />
           </el-card>
         </el-col>
         <el-col :span="12">
           <el-card shadow="hover">
             <div style="margin-bottom: 6px; font-size: 14px; color: #606266">班组晚签/早退人数（点击筛选）</div>
-            <Echart :options="lateEarlyByTeamOptions" height="180px" @click="handleLateEarlyClick" />
+            <Echart :options="lateEarlyByTeamOptions" height="180px" track-key="checkin.late_early" track-label="排班调度-班组晚签早退" @click="handleLateEarlyClick" />
           </el-card>
         </el-col>
       </el-row>
@@ -153,7 +153,7 @@
         <el-col :span="8">
           <el-card shadow="hover">
             <div style="margin-bottom: 6px; font-size: 14px; color: #606266">班组工时分布（点击班组筛选）</div>
-            <Echart :options="deptHoursOptions" height="280px" @click="handleTeamChartClick" />
+            <Echart :options="deptHoursOptions" height="280px" track-key="checkin.dept_hours" track-label="排班调度-班组工时分布" @click="handleTeamChartClick" />
           </el-card>
         </el-col>
         <el-col :span="16">
@@ -336,13 +336,13 @@
             <el-col :span="16">
               <el-card shadow="hover">
                 <div style="margin-bottom: 8px; font-size: 14px; color: #606266">分时签入/签出分布（高峰期识别）</div>
-                <Echart :options="timeHourlyOptions" height="300px" @click="handleTimeHourlyClick" />
+                <Echart :options="timeHourlyOptions" height="300px" track-key="checkin.time_hourly" track-label="时段分析-分时签入签出" @click="handleTimeHourlyClick" />
               </el-card>
             </el-col>
             <el-col :span="8">
               <el-card shadow="hover">
                 <div style="margin-bottom: 8px; font-size: 14px; color: #606266">班次占比（点击查看班次人员）</div>
-                <Echart :options="timeShiftOverallOptions" height="300px" @click="handleTimeShiftOverallClick" />
+                <Echart :options="timeShiftOverallOptions" height="300px" track-key="checkin.time_shift" track-label="时段分析-班次占比" @click="handleTimeShiftOverallClick" />
               </el-card>
             </el-col>
           </el-row>
@@ -350,13 +350,13 @@
             <el-col :span="12">
               <el-card shadow="hover">
                 <div style="margin-bottom: 8px; font-size: 14px; color: #606266">各班组班次结构（人次）</div>
-                <Echart :options="timeShiftTeamOptions" height="300px" />
+                <Echart :options="timeShiftTeamOptions" height="300px" track-key="checkin.time_shift_team" track-label="时段分析-班组班次结构" />
               </el-card>
             </el-col>
             <el-col :span="12">
               <el-card shadow="hover">
                 <div style="margin-bottom: 8px; font-size: 14px; color: #606266">分时工时利用率（应排班 vs 实际在岗）</div>
-                <Echart :options="timeUtilizationOptions" height="300px" />
+                <Echart :options="timeUtilizationOptions" height="300px" track-key="checkin.time_util" track-label="时段分析-分时工时利用率" />
               </el-card>
             </el-col>
           </el-row>
@@ -529,13 +529,13 @@
                 <el-slider v-model="localThreshold" :min="6" :max="10" :step="0.5" style="width: 100px; flex-shrink: 0" />
                 <el-input-number v-model="localThreshold" :min="0" :max="24" :step="0.5" :precision="1" size="small" style="width: 100px; flex-shrink: 0" />
               </div>
-              <Echart :options="personalDailyChartOptions" height="300px" />
+              <Echart :options="personalDailyChartOptions" height="300px" track-key="checkin.personal_daily" track-label="个人详情-每日工时趋势" />
             </el-card>
           </el-col>
           <el-col :span="10">
             <el-card shadow="hover">
               <div style="margin-bottom: 8px; font-size: 14px; color: #606266">班次分布</div>
-              <Echart :options="personalShiftPieOptions" height="300px" />
+              <Echart :options="personalShiftPieOptions" height="300px" track-key="checkin.personal_shift" track-label="个人详情-班次分布" />
             </el-card>
           </el-col>
         </el-row>
@@ -665,6 +665,7 @@ import ColumnWithTip from '../components/ColumnWithTip.vue'
 import { useFieldAnnotations } from '../composables/useFieldAnnotations'
 import FieldFilterPanel from '../components/FieldFilterPanel.vue'
 import { useFieldFilter } from '../composables/useFieldFilter'
+import { useTabVisit } from '../utils/visitTracker'
 
 const tableData = ref([])
 const teams = ref([])
@@ -743,6 +744,7 @@ function summaryMethod({ columns, data }) {
 
 const savedTab = sessionStorage.getItem('checkin-report-active-tab')
 const activeTab = ref(savedTab || 'summary')
+useTabVisit(activeTab, { summary: '汇总', time: '时段分析' })
 watch(activeTab, (val) => {
   sessionStorage.setItem('checkin-report-active-tab', val)
 })

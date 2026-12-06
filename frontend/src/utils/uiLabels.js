@@ -11,6 +11,7 @@ export const UI_LABEL_ITEMS = [
   { key: 'marketing_opening', label: '开口率明细', default: '开口率明细' },
   { key: 'marketing_opening_report', label: '开口率报表', default: '开口率报表' },
   { key: 'reports', label: '考勤报表', default: '考勤报表' },
+  { key: 'access_stats', label: '访问统计', default: '访问统计' },
   { key: 'menu_data', label: '菜单分组·数据管理', default: '数据管理' },
   { key: 'schedules', label: '排班管理', default: '排班管理' },
   { key: 'employees', label: '员工管理', default: '员工管理' },

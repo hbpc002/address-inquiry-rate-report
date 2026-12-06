@@ -46,6 +46,10 @@
           <el-icon><DataAnalysis /></el-icon>
           <span>{{ ui.labels.reports }}</span>
         </el-menu-item>
+        <el-menu-item v-if="userStore.canView('access_stats')" index="/access-stats">
+          <el-icon><View /></el-icon>
+          <span>{{ ui.labels.access_stats }}</span>
+        </el-menu-item>
         <el-sub-menu v-if="canViewData" index="data">
           <template #title>
             <el-icon><FolderOpened /></el-icon>
@@ -150,13 +154,14 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
 import { useUiConfigStore } from '../stores/uiConfig'
-import { House, Tickets, DataBoard, DataAnalysis, DataLine, FolderOpened, Setting, Fold, Expand, ChatDotRound } from '@element-plus/icons-vue'
+import { House, Tickets, DataBoard, DataAnalysis, DataLine, FolderOpened, Setting, Fold, Expand, ChatDotRound, View } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import AgentLauncher from '@/components/AgentLauncher.vue'
+import { startVisitTracking } from '../utils/visitTracker'
 
 const route = useRoute()
 const router = useRouter()
@@ -213,6 +218,12 @@ function handleLogout() {
 
 onMounted(() => {
   ui.load()
+  stopVisitTracking = startVisitTracking(router)
+})
+
+let stopVisitTracking = null
+onUnmounted(() => {
+  if (stopVisitTracking) stopVisitTracking()
 })
 
 async function handleChangePwd() {

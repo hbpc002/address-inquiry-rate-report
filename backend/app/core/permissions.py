@@ -254,6 +254,17 @@ PERMISSION_REGISTRY = {
             "manage": "管理角色",
         },
     },
+    "access_stats": {
+        "label": "访问统计",
+        "group": "系统管理",
+        "order": 54,
+        "default_roles": [],
+        "permissions": {
+            "view": "查看",
+            "view_all": "查看全部人员",
+            "export": "导出",
+        },
+    },
     "agent": {
         "label": "智能助手",
         "group": "智能助手",
@@ -284,9 +295,12 @@ def get_default_permissions(role_name: str) -> dict:
 
     defaults = {}
     for page, info in PERMISSION_REGISTRY.items():
+        page_default_roles = info.get("default_roles")
         for action in info["permissions"]:
             key = f"{page}.{action}"
-            if action == "view":
+            if page_default_roles is not None:
+                defaults[key] = role_name in page_default_roles
+            elif action == "view":
                 defaults[key] = page not in admin_only_views
             elif action in admin_only_actions:
                 defaults[key] = False

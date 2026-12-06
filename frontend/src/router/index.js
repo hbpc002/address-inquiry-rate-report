@@ -22,55 +22,55 @@ const routes = [
         path: '',
         name: 'Dashboard',
         component: () => import('../views/Dashboard.vue'),
-        meta: { permission: 'dashboard.view' }
+        meta: { permission: 'dashboard.view', title: '仪表盘' }
       },
       {
         path: 'employees',
         name: 'Employees',
         component: () => import('../views/Employees.vue'),
-        meta: { permission: 'employees.view' }
+        meta: { permission: 'employees.view', title: '员工管理' }
       },
       {
         path: 'schedules',
         name: 'Schedules',
         component: () => import('../views/Schedules.vue'),
-        meta: { permission: 'schedules.view' }
+        meta: { permission: 'schedules.view', title: '排班管理' }
       },
       {
         path: 'checkins',
         name: 'Checkins',
         component: () => import('../views/Checkins.vue'),
-        meta: { permission: 'checkins.view' }
+        meta: { permission: 'checkins.view', title: '签到记录' }
       },
       {
         path: 'checkin-report',
         name: 'CheckinReport',
         component: () => import('../views/CheckinReport.vue'),
-        meta: { permission: 'checkin_report.view' }
+        meta: { permission: 'checkin_report.view', title: '排班调度' }
       },
       {
         path: 'workloads',
         name: 'Workloads',
         component: () => import('../views/Workloads.vue'),
-        meta: { permission: 'workload.view' }
+        meta: { permission: 'workload.view', title: '工作量详单' }
       },
       {
         path: 'workload-report',
         name: 'WorkloadReport',
         component: () => import('../views/WorkloadReport.vue'),
-        meta: { permission: 'workload_report.view' }
+        meta: { permission: 'workload_report.view', title: '团队管理' }
       },
       {
         path: 'broadband-orders',
         name: 'BroadbandOrders',
         component: () => import('../views/BroadbandOrders.vue'),
-        meta: { permission: 'broadband.view' }
+        meta: { permission: 'broadband.view', title: '无缝订单' }
       },
       {
         path: 'broadband-report',
         name: 'BroadbandReport',
         component: () => import('../views/BroadbandReport.vue'),
-        meta: { permission: 'broadband_report.view' }
+        meta: { permission: 'broadband_report.view', title: '宽带营销画像' }
       },
       {
         path: 'broadband-compare',
@@ -82,7 +82,7 @@ const routes = [
         path: 'marketing-orders',
         name: 'MarketingDetails',
         component: () => import('../views/MarketingDetails.vue'),
-        meta: { permission: 'marketing.view' }
+        meta: { permission: 'marketing.view', title: '营销明细' }
       },
       {
         path: 'marketing-openings',
@@ -94,7 +94,7 @@ const routes = [
         path: 'marketing-report',
         name: 'MarketingReport',
         component: () => import('../views/MarketingReport.vue'),
-        meta: { permission: 'marketing_report.view' }
+        meta: { permission: 'marketing_report.view', title: '营销统计' }
       },
       {
         path: 'marketing-opening-report',
@@ -106,43 +106,49 @@ const routes = [
         path: 'marketing-overall',
         name: 'MarketingOverallReport',
         component: () => import('../views/MarketingOverallReport.vue'),
-        meta: { permission: 'marketing_overall.view' }
+        meta: { permission: 'marketing_overall.view', title: '总体营销' }
       },
       {
         path: 'marketing-settings',
         name: 'MarketingSettings',
         component: () => import('../views/MarketingSettings.vue'),
-        meta: { permission: 'marketing_settings.view' }
+        meta: { permission: 'marketing_settings.view', title: '营销设置' }
       },
       {
         path: 'work-hour-settings',
         name: 'WorkHourSettings',
         component: () => import('../views/WorkHourSettings.vue'),
-        meta: { permission: 'work_hour_settings.view' }
+        meta: { permission: 'work_hour_settings.view', title: '工时预警设置' }
       },
       {
         path: 'reports',
         name: 'Reports',
         component: () => import('../views/Reports.vue'),
-        meta: { permission: 'reports.view' }
+        meta: { permission: 'reports.view', title: '考勤报表' }
+      },
+      {
+        path: 'access-stats',
+        name: 'AccessStats',
+        component: () => import('../views/AccessStats.vue'),
+        meta: { permission: 'access_stats.view', title: '访问统计' }
       },
       {
         path: 'system',
         name: 'System',
         component: () => import('../views/System.vue'),
-        meta: { permission: 'system.view' }
+        meta: { permission: 'system.view', title: '系统管理' }
       },
       {
         path: 'users',
         name: 'Users',
         component: () => import('../views/Users.vue'),
-        meta: { permission: 'users.view' }
+        meta: { permission: 'users.view', title: '用户管理' }
       },
       {
         path: 'roles',
         name: 'Roles',
         component: () => import('../views/Roles.vue'),
-        meta: { permission: 'roles.view' }
+        meta: { permission: 'roles.view', title: '角色管理' }
       },
       {
         path: 'department-groups',
@@ -154,31 +160,31 @@ const routes = [
         path: 'salary-settings',
         name: 'SalarySettings',
         component: () => import('../views/SalarySettings.vue'),
-        meta: { permission: 'salary_config.view' }
+        meta: { permission: 'salary_config.view', title: '绩效配置' }
       },
       {
         path: 'field-annotations',
         name: 'FieldAnnotations',
         component: () => import('../views/FieldAnnotations.vue'),
-        meta: { permission: 'field_annotations.view' }
+        meta: { permission: 'field_annotations.view', title: '字段批注' }
       },
       {
         path: 'training-records',
         name: 'TrainingRecords',
         component: () => import('../views/TrainingRecords.vue'),
-        meta: { permission: 'training_records.view' }
+        meta: { permission: 'training_records.view', title: '培训记录' }
       },
       {
         path: 'agent',
         name: 'Agent',
         component: () => import('../views/AgentChat.vue'),
-        meta: { permission: 'agent.use' }
+        meta: { permission: 'agent.use', title: '哟你通通' }
       },
       {
         path: 'llm-settings',
         name: 'LLMSettings',
         component: () => import('../views/LLMSettings.vue'),
-        meta: { permission: 'agent.config' }
+        meta: { permission: 'agent.config', title: '模型与界面配置' }
       }
     ]
   }

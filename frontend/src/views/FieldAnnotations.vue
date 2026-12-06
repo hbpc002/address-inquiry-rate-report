@@ -34,7 +34,7 @@
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
             <el-button v-if="userStore.hasPermission('field_annotations.edit')" type="primary" link @click="openEdit(row)">编辑</el-button>
-            <el-button v-if="userStore.hasPermission('field_annotations.edit')" type="danger" link @click="handleDelete(row)">删除</el-button>
+            <el-button v-if="userStore.hasPermission('field_annotations.edit')" type="danger" link data-track-key="field_annotations.delete" data-track-label="删除" :data-track-context="row.emp_no || row.id || row.name || ''" @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -71,8 +71,8 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
+        <el-button data-track-key="field_annotations.cancel" data-track-label="取消" @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" data-track-key="field_annotations.save" data-track-label="保存" @click="handleSave">保存</el-button>
       </template>
     </el-dialog>
   </div>

@@ -72,8 +72,8 @@
           <el-input v-model="searchForm.emp_no" placeholder="工号" clearable style="width: 120px" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadData">查询</el-button>
-          <el-button @click="resetFilters">重置</el-button>
+          <el-button type="primary" data-track-key="marketing_report.query" data-track-label="查询" @click="loadData">查询</el-button>
+          <el-button data-track-key="marketing_report.reset" data-track-label="重置" @click="resetFilters">重置</el-button>
         </el-form-item>
       </el-form>
 
@@ -303,6 +303,7 @@ import {
   buildTeamRadarOptions,
   buildMemberRadarOptions
 } from '../utils/marketingCharts'
+import { useTabVisit } from '../utils/visitTracker'
 
 const userStore = useUserStore()
 const ui = useUiConfigStore()
@@ -344,6 +345,7 @@ const filteredClassOptions = computed(() => searchForm.department_group
   : options.class_options)
 const decoratedTeams = computed(() => decorateTeamRows(result.value.teams || [], TEAM_DECORATE_OPTIONS))
 const dimension = ref('employee')
+useTabVisit(dimension, { employee: '员工', team: '班组', group: '行分类', product: '产品', day: '按日趋势' })
 const dimensionKey = computed(() => ({ employee: 'employees', team: 'teams', group: 'groups', product: 'products', day: 'days' }[dimension.value]))
 const chartSection = ref('team')
 const teamMetric = ref('total')
