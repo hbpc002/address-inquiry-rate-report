@@ -1,0 +1,173 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+
+const { allowed } = vi.hoisted(() => ({ allowed: new Set() }))
+
+vi.mock('../src/stores/user', () => ({
+  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
+  useUserStore: () => ({
+    hasPermission: (key) => allowed.has(key)
+  })
+}))
+
+vi.mock('../src/stores/uiConfig', () => ({
+  useUiConfigStore: () => ({ labels: {} })
+}))
+
+vi.mock('../src/utils/visitTracker', () => ({
+  useTabVisit: vi.fn()
+}))
+
+vi.mock('../src/utils/download', () => ({
+  downloadBlob: vi.fn()
+}))
+
+vi.mock('element-plus', () => ({
+  ElMessage: { error: vi.fn(), success: vi.fn(), warning: vi.fn() }
+}))
+
+vi.mock('../src/components/Echart.vue', () => ({
+  default: {
+    name: 'Echart',
+    props: ['options', 'height', 'trackKey', 'trackLabel'],
+    emits: ['click'],
+    template: '<div class="echart-stub" />'
+  }
+}))
+
+import { api } from '../src/stores/user'
+import AccessStats from '../src/views/AccessStats.vue'
+
+const slotStub = { template: '<div><slot /><slot name="header" /></div>' }
+
+const stubs = {
+  'el-card': slotStub,
+  'el-form': slotStub,
+  'el-form-item': slotStub,
+  'el-row': slotStub,
+  'el-col': slotStub,
+  'el-button-group': slotStub,
+  'el-tabs': slotStub,
+  'el-tab-pane': {
+    props: ['label', 'name'],
+    template: '<div class="tab-pane" :data-name="name"><slot /></div>'
+  },
+  'el-table': slotStub,
+  'el-table-column': { template: '<div />' },
+  'el-pagination': true,
+  'el-select': slotStub,
+  'el-option': true,
+  'el-input': true,
+  'el-date-picker': true,
+  'el-button': {
+    emits: ['click'],
+    template: '<button @click="$emit(\'click\')"><slot /></button>'
+  },
+  'el-tag': { template: '<span class="el-tag"><slot /></span>' },
+  'el-statistic': {
+    props: ['title', 'value'],
+    template: '<div>{{ title }}: {{ value }}</div>'
+  },
+  'el-radio-group': slotStub,
+  'el-radio-button': slotStub,
+  'el-alert': {
+    props: ['title'],
+    template: '<div class="el-alert">{{ title }}</div>'
+  }
+}
+
+function mockGet() {
+  api.get.mockImplementation((url) => {
+    if (url === '/visits/users') {
+      return Promise.resolve({
+        data: [{ id: 1, username: 'admin', display_name: '管理员', system_role: 'admin' }]
+      })
+    }
+    if (url === '/visits/pages') {
+      return Promise.resolve({
+        data: [{ page_key: 'Reports', page_title: '考勤报表', tab_key: 'daily', tab_title: '日报表' }]
+      })
+    }
+    if (url === '/visits/stats') {
+      return Promise.resolve({
+        data: {
+          top_pages: [],
+          top_users: [],
+          top_duration_users: [],
+          tab_distribution: [],
+          role_distribution: [],
+          daily_trend: []
+        }
+      })
+    }
+    if (url === '/visits/clicks/stats') return Promise.resolve({ data: {} })
+    if (url === '/visits/clicks') return Promise.resolve({ data: { items: [], total: 0 } })
+    if (url === '/visits/records') return Promise.resolve({ data: { items: [], total: 0 } })
+    return Promise.resolve({ data: {} })
+  })
+}
+
+async function mountStats() {
+  const wrapper = mount(AccessStats, { global: { stubs } })
+  await flushPromises()
+  return wrapper
+}
+
+function chartByKey(wrapper, key) {
+  return wrapper.findAllComponents({ name: 'Echart' }).find(c => c.props('trackKey') === key)
+}
+
+describe('AccessStats 权限细分显隐', () => {
+  beforeEach(() => {
+    allowed.clear()
+    api.get.mockReset()
+    mockGet()
+  })
+
+  it('仅有概览权限时隐藏明细表与点击分析 Tab', async () => {
+    allowed.add('access_stats.view')
+    const wrapper = await mountStats()
+
+    expect(wrapper.text()).toContain('当前角色无访问明细查看权限')
+    expect(wrapper.text()).not.toContain('访问记录')
+    expect(wrapper.text()).not.toContain('人员访问明细')
+    expect(wrapper.text()).not.toContain('页面访问明细')
+    expect(wrapper.find('[data-name="click"]').exists()).toBe(false)
+    expect(wrapper.find('[data-track-key="access_stats.export"]').exists()).toBe(false)
+    const urls = api.get.mock.calls.map(([url]) => url)
+    expect(urls).not.toContain('/visits/records')
+    expect(urls).not.toContain('/visits/clicks/stats')
+    expect(urls).toContain('/visits/stats')
+  })
+
+  it('拥有明细与点击权限时显示对应内容和导出按钮', async () => {
+    allowed.add('access_stats.view')
+    allowed.add('access_stats.view_records')
+    allowed.add('access_stats.view_clicks')
+    allowed.add('access_stats.export')
+    const wrapper = await mountStats()
+
+    expect(wrapper.text()).toContain('访问记录')
+    expect(wrapper.text()).toContain('人员访问明细')
+    expect(wrapper.text()).toContain('页面访问明细')
+    expect(wrapper.find('[data-name="click"]').exists()).toBe(true)
+    expect(wrapper.find('[data-track-key="access_stats.export"]').exists()).toBe(true)
+  })
+
+  it('再次点击同一柱形筛选会清除该条件并重新查询', async () => {
+    allowed.add('access_stats.view')
+    allowed.add('access_stats.view_records')
+    const wrapper = await mountStats()
+    const chart = chartByKey(wrapper, 'access_stats.top_pages')
+
+    chart.vm.$emit('click', { data: { page_key: 'Reports', tab_key: 'daily' } })
+    await flushPromises()
+    let recordCalls = api.get.mock.calls.filter(([url]) => url === '/visits/records')
+    expect(recordCalls.at(-1)[1].params.page_key).toBe('Reports')
+
+    chart.vm.$emit('click', { data: { page_key: 'Reports', tab_key: 'daily' } })
+    await flushPromises()
+    recordCalls = api.get.mock.calls.filter(([url]) => url === '/visits/records')
+    expect(recordCalls.at(-1)[1].params.page_key).toBeUndefined()
+  })
+})

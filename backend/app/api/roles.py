@@ -17,6 +17,14 @@ def _clean_scope_config(config: dict) -> dict:
     for key, value in (config or {}).items():
         if key in DATA_SCOPE_MODULES and value in ("all", "dept"):
             cleaned[key] = value
+        elif key == "access_stats_pages" and isinstance(value, list):
+            pages = []
+            for item in value:
+                text = str(item or "").strip()
+                if text and text not in pages:
+                    pages.append(text[:100])
+            if pages:
+                cleaned[key] = pages
     return cleaned
 
 

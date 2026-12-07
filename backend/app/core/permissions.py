@@ -261,6 +261,8 @@ PERMISSION_REGISTRY = {
         "default_roles": [],
         "permissions": {
             "view": "查看",
+            "view_records": "查看访问明细",
+            "view_clicks": "查看点击分析",
             "view_all": "查看全部人员",
             "export": "导出",
         },

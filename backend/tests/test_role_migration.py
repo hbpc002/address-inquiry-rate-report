@@ -108,3 +108,34 @@ def test_migration_adds_dashboard_export_to_existing_role():
         assert updated["workload_report.export"] is True
     finally:
         db.close()
+
+
+def test_migration_expands_access_stats_sub_permissions():
+    db = SessionLocal()
+    try:
+        db.query(Role).filter(Role.name == "legacy_stats").delete()
+        db.add(Role(
+            name="legacy_stats",
+            description="旧访问统计角色",
+            permissions=json.dumps({
+                "access_stats.view": True,
+                "access_stats.view_records": False,
+            }),
+            data_scope="all",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    _migrate_role_permissions()
+
+    db = SessionLocal()
+    try:
+        role = db.query(Role).filter(Role.name == "legacy_stats").first()
+        perms = json.loads(role.permissions)
+        assert perms["access_stats.view_records"] is False
+        assert perms["access_stats.view_clicks"] is True
+    finally:
+        db.query(Role).filter(Role.name == "legacy_stats").delete()
+        db.commit()
+        db.close()

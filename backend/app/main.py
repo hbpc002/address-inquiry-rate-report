@@ -147,12 +147,18 @@ def _migrate_role_permissions():
             all_keys = set(get_all_permission_keys())
             for role in db.query(Role).all():
                 stored = json.loads(role.permissions or "{}")
+                original_keys = set(stored)
                 defaults = get_default_permissions(role.name)
                 changed = False
                 for key in all_keys:
                     if key not in stored:
                         stored[key] = defaults.get(key, False)
                         changed = True
+                if stored.get("access_stats.view"):
+                    for key in ("access_stats.view_records", "access_stats.view_clicks"):
+                        if key not in original_keys:
+                            stored[key] = True
+                            changed = True
                 if changed:
                     role.permissions = json.dumps(stored, ensure_ascii=False)
             db.commit()

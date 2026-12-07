@@ -5,7 +5,7 @@ import {
   getLandingPath,
   resolveRouteAccess
 } from '../src/router/access'
-import router from '../src/router'
+import router, { getTrackablePages, resolvePageTitle } from '../src/router'
 
 function createUserStore(permissions = [], isLoggedIn = true) {
   const allowed = new Set(permissions)
@@ -116,5 +116,15 @@ describe('router titles - 页面中文名', () => {
     for (const route of routes) {
       expect(route.meta.title, route.path).toBeTruthy()
     }
+  })
+})
+
+describe('router titles - 页面名称', () => {
+  it('页面选项使用中文标题，且可解析历史英文键', () => {
+    const pages = getTrackablePages()
+    const opening = pages.find(p => p.value === 'MarketingOpeningReport')
+    expect(opening?.label).toBe('开口率报表')
+    expect(resolvePageTitle({ pageKey: 'MarketingOpeningReport' })).toBe('开口率报表')
+    expect(resolvePageTitle({ pagePath: '/marketing-opening-report' })).toBe('开口率报表')
   })
 })

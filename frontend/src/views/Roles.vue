@@ -99,6 +99,26 @@
             例如全局设为“本部门数据”，再把“总体营销”单独设为“全部数据”。
           </div>
         </el-form-item>
+        <el-form-item label="访问统计页面">
+          <el-select
+            v-model="form.data_scope_config.access_stats_pages"
+            multiple
+            filterable
+            clearable
+            placeholder="不选择表示全部页面"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="page in accessStatsPageOptions"
+              :key="page.value"
+              :label="page.label"
+              :value="page.value"
+            />
+          </el-select>
+          <div class="form-tip">
+            限制该角色在“访问统计”中能查看哪些页面的数据；留空表示全部页面。
+          </div>
+        </el-form-item>
         <el-form-item label="权限">
           <div style="margin-bottom: 12px">
             <el-checkbox :indeterminate="isIndeterminate" :model-value="checkAll" @change="handleCheckAll">全选所有权限</el-checkbox>
@@ -187,6 +207,7 @@ import { useUserStore } from '../stores/user'
 import { useUiConfigStore } from '../stores/uiConfig'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { PERMISSION_REGISTRY, getAllPermissionKeys, DATA_SCOPE_MODULES } from '../permissions'
+import { getTrackablePages } from '../router'
 
 const userStore = useUserStore()
 const ui = useUiConfigStore()
@@ -197,6 +218,7 @@ const dialogVisible = ref(false)
 const isEdit = ref(false)
 const form = reactive({ id: null, name: '', description: '', data_scope: 'all', employee_write_scope: 'dept', data_scope_config: {}, permissions: [] })
 const scopeModuleRows = Object.entries(DATA_SCOPE_MODULES).map(([key, label]) => ({ key, label }))
+const accessStatsPageOptions = getTrackablePages()
 
 const assignDialogVisible = ref(false)
 const assignRole = ref(null)
@@ -383,6 +405,10 @@ async function handleSubmit() {
     const scopeConfig = {}
     for (const [key, value] of Object.entries(form.data_scope_config || {})) {
       if (value === 'all' || value === 'dept') scopeConfig[key] = value
+    }
+    const accessPages = form.data_scope_config?.access_stats_pages
+    if (Array.isArray(accessPages) && accessPages.length) {
+      scopeConfig.access_stats_pages = accessPages
     }
     for (const key of allKeys.value) {
       if (!permObj[key]) permObj[key] = false

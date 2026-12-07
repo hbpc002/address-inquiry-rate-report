@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 from datetime import date, datetime, time as dt_time, timedelta
 from typing import Any, Optional
 
@@ -120,8 +121,44 @@ def _require_access_view(current_user: dict) -> None:
     require_permission(current_user, "access_stats.view")
 
 
+def _require_access(current_user: dict, action: str) -> None:
+    _require_access_view(current_user)
+    require_permission(current_user, f"access_stats.{action}")
+
+
 def _can_view_all(current_user: dict) -> bool:
     return check_permission(current_user, "access_stats.view_all")
+
+
+def _load_scope_config(current_user: dict) -> dict:
+    config = current_user.get("data_scope_config") or {}
+    if isinstance(config, str):
+        try:
+            config = json.loads(config) if config else {}
+        except Exception:
+            config = {}
+    return config if isinstance(config, dict) else {}
+
+
+def _allowed_page_keys(current_user: dict) -> Optional[list]:
+    if current_user.get("is_system") or current_user.get("role") == "admin":
+        return None
+    pages = _load_scope_config(current_user).get("access_stats_pages")
+    if not isinstance(pages, list):
+        return None
+    cleaned = []
+    for item in pages:
+        value = str(item or "").strip().lower()
+        if value and value not in cleaned:
+            cleaned.append(value)
+    return cleaned or None
+
+
+def _apply_page_scope(query, model, current_user: dict):
+    allowed = _allowed_page_keys(current_user)
+    if allowed:
+        query = query.filter(func.lower(model.page_key).in_(allowed))
+    return query
 
 
 def _apply_scope(query, model, current_user: dict):
@@ -437,13 +474,13 @@ def get_records(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
-    _require_access_view(current_user)
+    _require_access(current_user, "view_records")
     now = datetime.now()
     _close_stale_visits(db, now)
     start_at = _parse_dt(start_time)
     end_at = _parse_dt(end_time, end_of_day=True)
 
-    query = _apply_scope(db.query(PageVisit), PageVisit, current_user)
+    query = _apply_page_scope(_apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user)
     query = _apply_visit_filters(
         query, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
     )
@@ -474,7 +511,7 @@ def get_stats(
     start_at = _parse_dt(start_time)
     end_at = _parse_dt(end_time, end_of_day=True)
 
-    base = _apply_scope(db.query(PageVisit), PageVisit, current_user)
+    base = _apply_page_scope(_apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user)
     base = _apply_visit_filters(
         base, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
     )
@@ -684,11 +721,11 @@ def get_click_stats(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
-    _require_access_view(current_user)
+    _require_access(current_user, "view_clicks")
     start_at = _parse_dt(start_time)
     end_at = _parse_dt(end_time, end_of_day=True)
 
-    base = _apply_scope(db.query(ClickEvent), ClickEvent, current_user)
+    base = _apply_page_scope(_apply_scope(db.query(ClickEvent), ClickEvent, current_user), ClickEvent, current_user)
     base = _apply_click_filters(
         base, start_at, end_at, user_id, system_role, page_key, tab_key, event_key, keyword
     )
@@ -867,11 +904,11 @@ def get_clicks(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
-    _require_access_view(current_user)
+    _require_access(current_user, "view_clicks")
     start_at = _parse_dt(start_time)
     end_at = _parse_dt(end_time, end_of_day=True)
 
-    base = _apply_scope(db.query(ClickEvent), ClickEvent, current_user)
+    base = _apply_page_scope(_apply_scope(db.query(ClickEvent), ClickEvent, current_user), ClickEvent, current_user)
     base = _apply_click_filters(
         base, start_at, end_at, user_id, system_role, page_key, tab_key, event_key, keyword
     )
@@ -960,7 +997,7 @@ def get_pages(
     current_user: dict = Depends(get_current_user),
 ):
     _require_access_view(current_user)
-    query = _apply_scope(db.query(PageVisit), PageVisit, current_user)
+    query = _apply_page_scope(_apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user)
     rows = (
         query.with_entities(
             PageVisit.page_key,
@@ -1041,14 +1078,14 @@ def export_visits(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
-    _require_access_view(current_user)
+    _require_access(current_user, "view_records")
     require_permission(current_user, "access_stats.export")
     now = datetime.now()
     _close_stale_visits(db, now)
     start_at = _parse_dt(start_time)
     end_at = _parse_dt(end_time, end_of_day=True)
 
-    query = _apply_scope(db.query(PageVisit), PageVisit, current_user)
+    query = _apply_page_scope(_apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user)
     query = _apply_visit_filters(
         query, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
     )
@@ -1088,12 +1125,12 @@ def export_clicks(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
-    _require_access_view(current_user)
+    _require_access(current_user, "view_clicks")
     require_permission(current_user, "access_stats.export")
     start_at = _parse_dt(start_time)
     end_at = _parse_dt(end_time, end_of_day=True)
 
-    query = _apply_scope(db.query(ClickEvent), ClickEvent, current_user)
+    query = _apply_page_scope(_apply_scope(db.query(ClickEvent), ClickEvent, current_user), ClickEvent, current_user)
     query = _apply_click_filters(
         query, start_at, end_at, user_id, system_role, page_key, tab_key, event_key, keyword
     )

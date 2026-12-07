@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 from datetime import datetime, timedelta
@@ -32,7 +33,34 @@ _user_view = {
     "display_name": "组长",
     "role": "leader",
     "is_system": False,
+    "permissions": '{"access_stats.view": true, "access_stats.view_records": true, "access_stats.view_clicks": true}',
+}
+
+_user_view_only = {
+    "id": 2,
+    "username": "leader",
+    "display_name": "组长",
+    "role": "leader",
+    "is_system": False,
     "permissions": '{"access_stats.view": true}',
+}
+
+_user_records = {
+    "id": 2,
+    "username": "leader",
+    "display_name": "组长",
+    "role": "leader",
+    "is_system": False,
+    "permissions": '{"access_stats.view": true, "access_stats.view_records": true}',
+}
+
+_user_clicks = {
+    "id": 2,
+    "username": "leader",
+    "display_name": "组长",
+    "role": "leader",
+    "is_system": False,
+    "permissions": '{"access_stats.view": true, "access_stats.view_clicks": true}',
 }
 
 _user_view_all = {
@@ -41,7 +69,7 @@ _user_view_all = {
     "display_name": "组长",
     "role": "leader",
     "is_system": False,
-    "permissions": '{"access_stats.view": true, "access_stats.view_all": true, "access_stats.export": true}',
+    "permissions": '{"access_stats.view": true, "access_stats.view_records": true, "access_stats.view_clicks": true, "access_stats.view_all": true, "access_stats.export": true}',
 }
 
 _user_no_permission = {
@@ -221,6 +249,61 @@ class TestPageVisits:
         assert client.get("/api/visits/stats").status_code == 403
         assert client.get("/api/visits/clicks").status_code == 403
 
+    def test_sub_permissions_split(self):
+        _as(_user_view_only)
+        assert client.get("/api/visits/stats").status_code == 200
+        assert client.get("/api/visits/records").status_code == 403
+        assert client.get("/api/visits/clicks").status_code == 403
+        assert client.get("/api/visits/clicks/stats").status_code == 403
+        assert client.get("/api/visits/export").status_code == 403
+
+        _as(_user_records)
+        assert client.get("/api/visits/records").status_code == 200
+        assert client.get("/api/visits/clicks").status_code == 403
+        assert client.get("/api/visits/export").status_code == 403
+
+        _as(_user_clicks)
+        assert client.get("/api/visits/records").status_code == 403
+        assert client.get("/api/visits/clicks").status_code == 200
+        assert client.get("/api/visits/clicks/stats").status_code == 200
+        assert client.get("/api/visits/clicks/export").status_code == 403
+
+    def test_page_scope_limits_statistics(self):
+        _as(_admin_user)
+        _enter(page_key="employees", page_title="员工管理")
+        _enter(page_key="reports", page_title="考勤报表")
+
+        scoped = {
+            "id": 2,
+            "username": "leader",
+            "display_name": "组长",
+            "role": "leader",
+            "is_system": False,
+            "permissions": '{"access_stats.view": true, "access_stats.view_records": true, "access_stats.view_all": true, "access_stats.export": true}',
+            "data_scope_config": json.dumps({"access_stats_pages": ["Reports"]}),
+        }
+        _as(scoped)
+
+        records = client.get("/api/visits/records").json()
+        assert records["total"] == 1
+        assert records["items"][0]["page_key"] == "reports"
+
+        stats = client.get("/api/visits/stats").json()
+        assert stats["total_visits"] == 1
+        assert {p["page_key"] for p in stats["top_pages"]} == {"reports"}
+
+        pages = client.get("/api/visits/pages").json()
+        assert {p["page_key"] for p in pages} == {"reports"}
+
+        export = client.get("/api/visits/export")
+        assert export.status_code == 200
+        body = export.content.decode("utf-8-sig")
+        assert "考勤报表" in body
+        assert "员工管理" not in body
+
+        _as(_admin_user)
+        assert client.get("/api/visits/records").json()["total"] == 2
+
     def test_click_batch_grouping_and_context(self):
         _as(_admin_user)
         visit_id = _enter(page_key="reports", page_title="考勤报表", tab_key="daily", tab_title="日报表").json()["id"]
@@ -320,7 +403,11 @@ class TestPageVisits:
         user_perms = get_default_permissions("user")
         admin_perms = get_default_permissions("admin")
         assert manager_perms["access_stats.view"] is False
+        assert manager_perms["access_stats.view_records"] is False
+        assert manager_perms["access_stats.view_clicks"] is False
         assert manager_perms["access_stats.view_all"] is False
+        assert admin_perms["access_stats.view_records"] is True
+        assert admin_perms["access_stats.view_clicks"] is True
         assert manager_perms["access_stats.export"] is False
         assert user_perms["access_stats.view"] is False
         assert admin_perms["access_stats.view"] is True

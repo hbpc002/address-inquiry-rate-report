@@ -210,6 +210,14 @@ router.beforeEach(async (to, from, next) => {
   }
 })
 
+export function getTrackablePages() {
+  return router
+    .getRoutes()
+    .filter(r => r.name && r.meta?.permission)
+    .map(r => ({ value: String(r.name), label: r.meta.title || String(r.name) }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'zh'))
+}
+
 export function resolvePageTitle({ pageKey, pagePath } = {}) {
   if (pagePath) {
     try {

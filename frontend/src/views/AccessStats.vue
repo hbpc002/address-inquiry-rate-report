@@ -5,7 +5,7 @@
         <div class="card-header">
           <span>{{ ui.labels.access_stats || '访问统计' }}</span>
           <div>
-            <el-button v-if="userStore.hasPermission('access_stats.export')" type="success" data-track-key="access_stats.export" data-track-label="导出" @click="handleExport">导出</el-button>
+            <el-button v-if="canExport" type="success" data-track-key="access_stats.export" data-track-label="导出" @click="handleExport">导出</el-button>
             <el-button type="primary" data-track-key="access_stats.query" data-track-label="查询" @click="handleQuery">查询</el-button>
             <el-button data-track-key="access_stats.reset" data-track-label="重置" @click="handleReset">重置</el-button>
           </div>
@@ -78,6 +78,13 @@
 
     <el-tabs v-model="activeTab" class="stats-tabs" @tab-change="handleTabChange">
       <el-tab-pane label="访问概览" name="overview">
+        <el-alert
+          v-if="!canViewRecords"
+          type="info"
+          :closable="false"
+          title="当前角色无访问明细查看权限，仅显示统计图表"
+          style="margin-bottom: 16px"
+        />
         <div class="stat-cards">
           <el-card shadow="hover"><el-statistic title="总访问人次" :value="stats.total_visits || 0" /></el-card>
           <el-card shadow="hover"><el-statistic title="访问人数" :value="stats.unique_users || 0" /></el-card>
@@ -139,7 +146,7 @@
           </el-col>
         </el-row>
 
-        <el-card shadow="never" class="table-card">
+        <el-card v-if="canViewRecords" shadow="never" class="table-card">
           <template #header><span>访问记录</span></template>
           <el-table :data="records" border stripe v-loading="loading">
             <el-table-column label="访问人" width="130">
@@ -177,6 +184,13 @@
 
       <el-tab-pane label="按人员查看" name="person">
         <el-alert
+          v-if="!canViewRecords"
+          type="info"
+          :closable="false"
+          title="当前角色无访问明细查看权限，仅显示统计图表"
+          style="margin-bottom: 16px"
+        />
+        <el-alert
           v-if="!filters.user_id"
           type="info"
           :closable="false"
@@ -209,7 +223,7 @@
             </el-card>
           </el-col>
         </el-row>
-        <el-card shadow="never" class="table-card">
+        <el-card v-if="canViewRecords" shadow="never" class="table-card">
           <template #header><span>人员访问明细</span></template>
           <el-table :data="records" border stripe v-loading="loading">
             <el-table-column label="访问人" width="130">
@@ -242,6 +256,13 @@
       </el-tab-pane>
 
       <el-tab-pane label="按页面查看" name="page">
+        <el-alert
+          v-if="!canViewRecords"
+          type="info"
+          :closable="false"
+          title="当前角色无访问明细查看权限，仅显示统计图表"
+          style="margin-bottom: 16px"
+        />
         <el-row :gutter="16" class="chart-row">
           <el-col :span="12">
             <el-card shadow="hover">
@@ -268,7 +289,7 @@
             </el-card>
           </el-col>
         </el-row>
-        <el-card shadow="never" class="table-card">
+        <el-card v-if="canViewRecords" shadow="never" class="table-card">
           <template #header><span>页面访问明细</span></template>
           <el-table :data="records" border stripe v-loading="loading">
             <el-table-column label="访问人" width="130">
@@ -303,7 +324,7 @@
         </el-card>
       </el-tab-pane>
 
-      <el-tab-pane label="点击分析" name="click">
+      <el-tab-pane v-if="canViewClicks" label="点击分析" name="click">
         <div class="stat-cards">
           <el-card shadow="hover"><el-statistic title="总点击次数" :value="clickStats.total_clicks || 0" /></el-card>
           <el-card shadow="hover"><el-statistic title="点击人数" :value="clickStats.unique_users || 0" /></el-card>
@@ -452,7 +473,14 @@ import { eventPathLabel, pageDisplayName, toggleFilterValue } from '../utils/acc
 const userStore = useUserStore()
 const ui = useUiConfigStore()
 
+const canViewRecords = computed(() => userStore.hasPermission('access_stats.view_records'))
+const canViewClicks = computed(() => userStore.hasPermission('access_stats.view_clicks'))
+
 const activeTab = ref('overview')
+const canExport = computed(() =>
+  userStore.hasPermission('access_stats.export') &&
+  (activeTab.value === 'click' ? canViewClicks.value : canViewRecords.value)
+)
 useTabVisit(activeTab, { overview: '访问概览', person: '按人员查看', page: '按页面查看', click: '点击分析' })
 
 const filters = reactive({
@@ -655,8 +683,11 @@ async function loadClicks() {
 }
 
 async function loadAll() {
-  await Promise.all([loadStats(), loadRecords(), loadClickStats()])
-  if (activeTab.value === 'click') {
+  const tasks = [loadStats()]
+  if (canViewRecords.value) tasks.push(loadRecords())
+  if (canViewClicks.value) tasks.push(loadClickStats())
+  await Promise.all(tasks)
+  if (activeTab.value === 'click' && canViewClicks.value) {
     await loadClicks()
   }
 }
@@ -698,7 +729,7 @@ function handleClickGroupChange() {
 }
 
 function handleTabChange(name) {
-  if (name === 'click') {
+  if (name === 'click' && canViewClicks.value) {
     loadClickStats()
     loadClicks()
   }
@@ -781,8 +812,10 @@ function handleEventChartClick(params) {
     filters.event_key = eventKey
     filters.page_key = data.page_key || filters.page_key
     filters.tab_key = data.tab_key || ''
-    activeTab.value = 'click'
-    clickGroupBy.value = 'user_event'
+    if (canViewClicks.value) {
+      activeTab.value = 'click'
+      clickGroupBy.value = 'user_event'
+    }
   }
   handleQuery()
 }
