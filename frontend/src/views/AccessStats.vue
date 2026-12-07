@@ -45,7 +45,7 @@
             <el-option
               v-for="p in pageOptions"
               :key="p.page_key"
-              :label="p.page_title || p.page_key"
+              :label="pageDisplayName(p)"
               :value="p.page_key"
             />
           </el-select>
@@ -66,8 +66,12 @@
             <el-button size="small" @click="quickMonth">本月</el-button>
           </el-button-group>
         </el-form-item>
-        <el-form-item v-if="filters.event_key">
-          <el-tag closable @close="filters.event_key = ''">功能：{{ filters.event_key }}</el-tag>
+        <el-form-item v-if="hasActiveFilters" class="active-filters">
+          <el-tag v-if="filters.page_key" closable @close="clearFilter('page')">页面：{{ pageDisplayName({ page_key: filters.page_key }) }}</el-tag>
+          <el-tag v-if="filters.tab_key" closable @close="clearFilter('tab')">Tab：{{ filters.tab_key }}</el-tag>
+          <el-tag v-if="filters.user_id" closable @close="clearFilter('user')">人员：{{ userDisplayName(filters.user_id) }}</el-tag>
+          <el-tag v-if="filters.system_role" closable @close="clearFilter('role')">角色：{{ filters.system_role }}</el-tag>
+          <el-tag v-if="filters.event_key" closable @close="clearFilter('event')">功能：{{ filters.event_key }}</el-tag>
         </el-form-item>
       </el-form>
     </el-card>
@@ -144,7 +148,7 @@
             <el-table-column prop="username" label="用户名" width="130" />
             <el-table-column prop="system_role" label="角色" width="100" />
             <el-table-column label="页面" min-width="150">
-              <template #default="{ row }">{{ row.page_title || row.page_key }}</template>
+              <template #default="{ row }">{{ pageDisplayName(row) }}</template>
             </el-table-column>
             <el-table-column label="Tab" width="130">
               <template #default="{ row }">{{ row.tab_title || row.tab_key || '-' }}</template>
@@ -179,6 +183,32 @@
           title="请选择人员后查看其访问和点击明细；不选人员时展示全部可见人员记录"
           style="margin-bottom: 16px"
         />
+        <el-row :gutter="16" class="chart-row">
+          <el-col :span="12">
+            <el-card shadow="hover">
+              <template #header><span>人员访问排行</span></template>
+              <Echart
+                :options="topUsersOption"
+                height="300px"
+                track-key="access_stats.person_top_users"
+                track-label="访问统计-人员访问排行"
+                @click="handleUserChartClick"
+              />
+            </el-card>
+          </el-col>
+          <el-col :span="12">
+            <el-card shadow="hover">
+              <template #header><span>停留时长排行</span></template>
+              <Echart
+                :options="durationUsersOption"
+                height="300px"
+                track-key="access_stats.person_duration"
+                track-label="访问统计-停留时长排行"
+                @click="handleUserChartClick"
+              />
+            </el-card>
+          </el-col>
+        </el-row>
         <el-card shadow="never" class="table-card">
           <template #header><span>人员访问明细</span></template>
           <el-table :data="records" border stripe v-loading="loading">
@@ -187,7 +217,7 @@
             </el-table-column>
             <el-table-column prop="system_role" label="角色" width="100" />
             <el-table-column label="页面" min-width="160">
-              <template #default="{ row }">{{ row.page_title || row.page_key }}</template>
+              <template #default="{ row }">{{ pageDisplayName(row) }}</template>
             </el-table-column>
             <el-table-column label="Tab" width="130">
               <template #default="{ row }">{{ row.tab_title || row.tab_key || '-' }}</template>
@@ -212,6 +242,32 @@
       </el-tab-pane>
 
       <el-tab-pane label="按页面查看" name="page">
+        <el-row :gutter="16" class="chart-row">
+          <el-col :span="12">
+            <el-card shadow="hover">
+              <template #header><span>热门页面 / Tab</span></template>
+              <Echart
+                :options="topPagesOption"
+                height="300px"
+                track-key="access_stats.page_top_pages"
+                track-label="访问统计-页面访问排行"
+                @click="handlePageChartClick"
+              />
+            </el-card>
+          </el-col>
+          <el-col :span="12">
+            <el-card shadow="hover">
+              <template #header><span>Tab 分布</span></template>
+              <Echart
+                :options="tabDistributionOption"
+                height="300px"
+                track-key="access_stats.page_tab_distribution"
+                track-label="访问统计-Tab分布"
+                @click="handleTabChartClick"
+              />
+            </el-card>
+          </el-col>
+        </el-row>
         <el-card shadow="never" class="table-card">
           <template #header><span>页面访问明细</span></template>
           <el-table :data="records" border stripe v-loading="loading">
@@ -220,7 +276,7 @@
             </el-table-column>
             <el-table-column prop="system_role" label="角色" width="100" />
             <el-table-column label="页面" min-width="160">
-              <template #default="{ row }">{{ row.page_title || row.page_key }}</template>
+              <template #default="{ row }">{{ pageDisplayName(row) }}</template>
             </el-table-column>
             <el-table-column label="Tab" width="130">
               <template #default="{ row }">{{ row.tab_title || row.tab_key || '-' }}</template>
@@ -329,7 +385,7 @@
               </el-table-column>
               <el-table-column prop="system_role" label="角色" width="100" />
               <el-table-column label="页面" min-width="150">
-                <template #default="{ row }">{{ row.page_title || row.page_key }}</template>
+                <template #default="{ row }">{{ pageDisplayName(row) }}</template>
               </el-table-column>
               <el-table-column label="Tab" width="120">
                 <template #default="{ row }">{{ row.tab_title || row.tab_key || '-' }}</template>
@@ -350,7 +406,7 @@
               </el-table-column>
               <el-table-column v-if="clickGroupBy === 'user_event'" prop="system_role" label="角色" width="100" />
               <el-table-column label="页面" min-width="150">
-                <template #default="{ row }">{{ row.page_title || row.page_key }}</template>
+                <template #default="{ row }">{{ pageDisplayName(row) }}</template>
               </el-table-column>
               <el-table-column label="Tab" width="120">
                 <template #default="{ row }">{{ row.tab_title || row.tab_key || '-' }}</template>
@@ -391,6 +447,7 @@ import { useUiConfigStore } from '../stores/uiConfig'
 import { downloadBlob } from '../utils/download'
 import Echart from '../components/Echart.vue'
 import { useTabVisit } from '../utils/visitTracker'
+import { eventPathLabel, pageDisplayName, toggleFilterValue } from '../utils/accessStats'
 
 const userStore = useUserStore()
 const ui = useUiConfigStore()
@@ -447,7 +504,19 @@ const tabOptions = computed(() => {
   })
 })
 
-const topEventLabel = computed(() => clickStats.value.top_events?.[0]?.event_label || '-')
+const topEventLabel = computed(() => {
+  const top = clickStats.value.top_events?.[0]
+  return top ? eventPathLabel(top) : '-'
+})
+
+const hasActiveFilters = computed(() => Boolean(
+  filters.page_key || filters.tab_key || filters.user_id || filters.system_role || filters.event_key
+))
+
+function userDisplayName(id) {
+  const user = userOptions.value.find(item => item.id === id)
+  return user ? (user.display_name || user.username) : String(id)
+}
 
 function formatDate(d) {
   const y = d.getFullYear()
@@ -644,36 +713,51 @@ function handleExport() {
 function handlePageChartClick(params) {
   const data = params?.data
   if (!data || !data.page_key) return
-  filters.page_key = data.page_key
-  filters.tab_key = data.tab_key || ''
-  activeTab.value = 'page'
+  const same = filters.page_key === data.page_key && (filters.tab_key || '') === (data.tab_key || '')
+  if (same) {
+    filters.page_key = ''
+    filters.tab_key = ''
+  } else {
+    filters.page_key = data.page_key
+    filters.tab_key = data.tab_key || ''
+    activeTab.value = 'page'
+  }
+  handleQuery()
+}
+
+function handleTabChartClick(params) {
+  const tabKey = params?.data?.tab_key
+  if (!tabKey) return
+  filters.tab_key = toggleFilterValue(filters.tab_key, tabKey)
   handleQuery()
 }
 
 function handleDayChartClick(params) {
   const name = params?.name
   if (!name) return
-  filters.dateRange = [name, name]
+  const same = filters.dateRange?.length === 2 && filters.dateRange[0] === name && filters.dateRange[1] === name
+  if (same) {
+    setDateRange(new Date(), new Date())
+  } else {
+    filters.dateRange = [name, name]
+  }
   handleQuery()
 }
 
 function handleRoleChartClick(params) {
   const name = params?.name
-  if (!name) return
-  filters.system_role = name
+  if (!name || name === '未知') return
+  filters.system_role = toggleFilterValue(filters.system_role, name)
   handleQuery()
 }
 
 function handleUserChartClick(params) {
-  const data = params?.data
-  const name = params?.name
-  const user = userOptions.value.find(u => (u.display_name || u.username) === name)
-  if (!user && !data) return
-  if (userIdFromChart(data, name)) {
-    filters.user_id = userIdFromChart(data, name)
-    activeTab.value = 'person'
-    handleQuery()
-  }
+  const userId = userIdFromChart(params?.data, params?.name)
+  if (!userId) return
+  const same = filters.user_id === userId
+  filters.user_id = same ? null : userId
+  if (!same) activeTab.value = 'person'
+  handleQuery()
 }
 
 function userIdFromChart(data, name) {
@@ -686,9 +770,36 @@ function handleEventChartClick(params) {
   const data = params?.data
   const eventKey = data?.event_key
   if (!eventKey) return
-  filters.event_key = eventKey
-  activeTab.value = 'click'
-  clickGroupBy.value = 'user_event'
+  const same = filters.event_key === eventKey &&
+    (filters.page_key || '') === (data.page_key || '') &&
+    (filters.tab_key || '') === (data.tab_key || '')
+  if (same) {
+    filters.event_key = ''
+    filters.page_key = ''
+    filters.tab_key = ''
+  } else {
+    filters.event_key = eventKey
+    filters.page_key = data.page_key || filters.page_key
+    filters.tab_key = data.tab_key || ''
+    activeTab.value = 'click'
+    clickGroupBy.value = 'user_event'
+  }
+  handleQuery()
+}
+
+function clearFilter(kind) {
+  if (kind === 'page') {
+    filters.page_key = ''
+    filters.tab_key = ''
+  } else if (kind === 'tab') {
+    filters.tab_key = ''
+  } else if (kind === 'user') {
+    filters.user_id = null
+  } else if (kind === 'role') {
+    filters.system_role = ''
+  } else if (kind === 'event') {
+    filters.event_key = ''
+  }
   handleQuery()
 }
 
@@ -700,12 +811,18 @@ const topPagesOption = computed(() => {
     xAxis: { type: 'value' },
     yAxis: {
       type: 'category',
-      data: list.map(p => p.tab_title ? `${p.page_title || p.page_key} / ${p.tab_title}` : (p.page_title || p.page_key))
+      data: list.map(p => p.tab_title ? `${pageDisplayName(p)} / ${p.tab_title}` : pageDisplayName(p))
     },
     series: [{
       type: 'bar',
-      data: list.map(p => ({ value: p.visits, page_key: p.page_key, tab_key: p.tab_key })),
-      itemStyle: { color: '#409EFF' }
+      data: list.map(p => ({
+        value: p.visits,
+        page_key: p.page_key,
+        tab_key: p.tab_key,
+        itemStyle: {
+          color: filters.page_key === p.page_key && (filters.tab_key || '') === (p.tab_key || '') ? '#F56C6C' : '#409EFF'
+        }
+      }))
     }]
   }
 })
@@ -743,8 +860,36 @@ const topUsersOption = computed(() => {
     yAxis: { type: 'category', data: list.map(u => u.display_name || u.username) },
     series: [{
       type: 'bar',
-      data: list.map(u => ({ value: u.visits, user_id: u.user_id })),
-      itemStyle: { color: '#67C23A' }
+      data: list.map(u => ({
+        value: u.visits,
+        user_id: u.user_id,
+        itemStyle: { color: filters.user_id === u.user_id ? '#F56C6C' : '#67C23A' }
+      }))
+    }]
+  }
+})
+
+const durationUsersOption = computed(() => {
+  const list = (stats.value.top_duration_users || []).slice().reverse()
+  return {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (items) => {
+        const item = items?.[0]
+        return item ? `${item.name}<br/>平均停留：${formatSeconds(item.value)}` : ''
+      }
+    },
+    grid: { left: 10, right: 40, top: 10, bottom: 20, containLabel: true },
+    xAxis: { type: 'value', axisLabel: { formatter: (value) => `${value}s` } },
+    yAxis: { type: 'category', data: list.map(u => u.display_name || u.username) },
+    series: [{
+      type: 'bar',
+      data: list.map(u => ({
+        value: u.avg_duration_seconds,
+        user_id: u.user_id,
+        itemStyle: { color: filters.user_id === u.user_id ? '#F56C6C' : '#409EFF' }
+      }))
     }]
   }
 })
@@ -755,11 +900,16 @@ const topEventsOption = computed(() => {
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
     grid: { left: 10, right: 30, top: 10, bottom: 20, containLabel: true },
     xAxis: { type: 'value' },
-    yAxis: { type: 'category', data: list.map(e => e.event_label || e.event_key) },
+    yAxis: { type: 'category', data: list.map(e => eventPathLabel(e)) },
     series: [{
       type: 'bar',
-      data: list.map(e => ({ value: e.clicks, event_key: e.event_key })),
-      itemStyle: { color: '#E6A23C' }
+      data: list.map(e => ({
+        value: e.clicks,
+        event_key: e.event_key,
+        page_key: e.page_key,
+        tab_key: e.tab_key,
+        itemStyle: { color: filters.event_key === e.event_key ? '#F56C6C' : '#E6A23C' }
+      }))
     }]
   }
 })
@@ -770,11 +920,43 @@ const topChartsOption = computed(() => {
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
     grid: { left: 10, right: 30, top: 10, bottom: 20, containLabel: true },
     xAxis: { type: 'value' },
-    yAxis: { type: 'category', data: list.map(e => e.event_label || e.event_key) },
+    yAxis: { type: 'category', data: list.map(e => eventPathLabel(e)) },
     series: [{
       type: 'bar',
-      data: list.map(e => ({ value: e.clicks, event_key: e.event_key })),
-      itemStyle: { color: '#909399' }
+      data: list.map(e => ({
+        value: e.clicks,
+        event_key: e.event_key,
+        page_key: e.page_key,
+        tab_key: e.tab_key,
+        itemStyle: { color: filters.event_key === e.event_key ? '#F56C6C' : '#909399' }
+      }))
+    }]
+  }
+})
+
+const tabDistributionOption = computed(() => {
+  const list = (stats.value.tab_distribution || []).slice().reverse()
+  return {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (items) => {
+        const item = items?.[0]
+        if (!item) return ''
+        const row = list.find(t => (t.tab_title || t.tab_key || '整页') === item.name)
+        return `${item.name}<br/>访问：${item.value} 次<br/>平均停留：${formatSeconds(row?.avg_duration_seconds)}`
+      }
+    },
+    grid: { left: 10, right: 30, top: 10, bottom: 20, containLabel: true },
+    xAxis: { type: 'value' },
+    yAxis: { type: 'category', data: list.map(t => t.tab_title || t.tab_key || '整页') },
+    series: [{
+      type: 'bar',
+      data: list.map(t => ({
+        value: t.visits,
+        tab_key: t.tab_key,
+        itemStyle: { color: filters.tab_key === t.tab_key ? '#F56C6C' : '#67C23A' }
+      }))
     }]
   }
 })

@@ -5,6 +5,7 @@ import {
   getLandingPath,
   resolveRouteAccess
 } from '../src/router/access'
+import router from '../src/router'
 
 function createUserStore(permissions = [], isLoggedIn = true) {
   const allowed = new Set(permissions)
@@ -105,5 +106,15 @@ describe('router access - route registry', () => {
     expect(paths).toContain('/department-groups')
     expect(paths).toContain('/broadband-compare')
     expect(paths).toContain('/llm-settings')
+  })
+})
+
+describe('router titles - 页面中文名', () => {
+  it('所有带权限的路由都有中文标题，避免埋点记录英文路由名', () => {
+    const routes = router.getRoutes().filter(r => r.meta?.permission)
+    expect(routes.length).toBeGreaterThan(0)
+    for (const route of routes) {
+      expect(route.meta.title, route.path).toBeTruthy()
+    }
   })
 })

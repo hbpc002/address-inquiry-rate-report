@@ -76,7 +76,7 @@ const routes = [
         path: 'broadband-compare',
         name: 'BroadbandCompare',
         component: () => import('../views/BroadbandCompare.vue'),
-        meta: { permission: 'broadband_report.view' }
+        meta: { permission: 'broadband_report.view', title: '下单/竣工对比' }
       },
       {
         path: 'marketing-orders',
@@ -88,7 +88,7 @@ const routes = [
         path: 'marketing-openings',
         name: 'MarketingOpenings',
         component: () => import('../views/MarketingOpenings.vue'),
-        meta: { permission: 'marketing_opening.view' }
+        meta: { permission: 'marketing_opening.view', title: '开口率明细' }
       },
       {
         path: 'marketing-report',
@@ -100,7 +100,7 @@ const routes = [
         path: 'marketing-opening-report',
         name: 'MarketingOpeningReport',
         component: () => import('../views/MarketingOpeningReport.vue'),
-        meta: { permission: 'marketing_opening_report.view' }
+        meta: { permission: 'marketing_opening_report.view', title: '开口率报表' }
       },
       {
         path: 'marketing-overall',
@@ -154,7 +154,7 @@ const routes = [
         path: 'department-groups',
         name: 'DepartmentGroups',
         component: () => import('../views/DepartmentGroups.vue'),
-        meta: { permission: 'department_groups.view' }
+        meta: { permission: 'department_groups.view', title: '部门设置' }
       },
       {
         path: 'salary-settings',
@@ -209,5 +209,22 @@ router.beforeEach(async (to, from, next) => {
     next(result)
   }
 })
+
+export function resolvePageTitle({ pageKey, pagePath } = {}) {
+  if (pagePath) {
+    try {
+      const title = router.resolve(pagePath).meta?.title
+      if (title) return title
+    } catch {
+      // ignore invalid path
+    }
+  }
+  if (pageKey) {
+    const key = String(pageKey).toLowerCase()
+    const match = router.getRoutes().find(r => String(r.name || '').toLowerCase() === key)
+    if (match?.meta?.title) return match.meta.title
+  }
+  return ''
+}
 
 export default router

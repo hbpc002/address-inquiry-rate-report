@@ -166,11 +166,23 @@ class TestPageVisits:
         client.post(f"/api/visits/{visit_id}/leave")
         _enter(page_key="reports", page_title="考勤报表").json()
 
+        db = SessionLocal()
+        try:
+            visit = db.query(PageVisit).filter(PageVisit.id == visit_id).first()
+            visit.duration_seconds = 120
+            db.commit()
+        finally:
+            db.close()
+
         stats = client.get("/api/visits/stats").json()
         assert stats["total_visits"] == 2
         assert stats["unique_users"] == 1
         assert len(stats["top_pages"]) >= 2
         assert stats["daily_trend"]
+        assert stats["top_duration_users"][0]["user_id"] == 1
+        assert stats["top_duration_users"][0]["avg_duration_seconds"] == 120.0
+        tab_rows = [t for t in stats["tab_distribution"] if t["tab_key"] == "active"]
+        assert tab_rows and tab_rows[0]["avg_duration_seconds"] == 120.0
 
         pages = client.get("/api/visits/pages").json()
         assert any(p["page_key"] == "employees" for p in pages)
@@ -257,12 +269,51 @@ class TestPageVisits:
         click_stats = client.get("/api/visits/clicks/stats").json()
         assert click_stats["total_clicks"] == 4
         assert click_stats["unique_users"] == 1
-        assert click_stats["top_events"][0]["event_key"] == "reports.export"
+        top_event = click_stats["top_events"][0]
+        assert top_event["event_key"] == "reports.export"
+        assert top_event["page_title"] == "考勤报表"
+        assert top_event["tab_title"] == "日报表"
         assert click_stats["top_charts"][0]["event_key"].startswith("chart:")
+        assert click_stats["top_charts"][0]["page_title"] == "考勤报表"
 
         export = client.get("/api/visits/clicks/export")
         assert export.status_code == 200
         assert "点击功能" in export.content.decode("utf-8-sig")
+
+    def test_click_ranking_keeps_page_path(self):
+        _as(_admin_user)
+        events = [
+            {
+                "session_id": "s1",
+                "page_key": "employees",
+                "page_title": "员工管理",
+                "tab_key": "active",
+                "tab_title": "在职员工",
+                "event_key": "common.query",
+                "event_label": "查询",
+                "event_type": "click",
+            },
+            {
+                "session_id": "s1",
+                "page_key": "reports",
+                "page_title": "考勤报表",
+                "tab_key": "daily",
+                "tab_title": "日报表",
+                "event_key": "common.query",
+                "event_label": "查询",
+                "event_type": "click",
+            },
+        ]
+        assert client.post("/api/visits/clicks", json={"events": events}).status_code == 200
+
+        stats = client.get("/api/visits/clicks/stats").json()
+        rows = [e for e in stats["top_events"] if e["event_key"] == "common.query"]
+        assert len(rows) == 2
+        assert {(r["page_key"], r["tab_key"]) for r in rows} == {
+            ("employees", "active"),
+            ("reports", "daily"),
+        }
+        assert all(r["page_title"] and r["tab_title"] for r in rows)
 
     def test_default_permissions_do_not_hardcode_manager(self):
         manager_perms = get_default_permissions("manager")

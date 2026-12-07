@@ -528,6 +528,41 @@ def get_stats(
         .all()
     )
 
+    top_duration_users = (
+        base.with_entities(
+            PageVisit.user_id,
+            PageVisit.username,
+            PageVisit.display_name,
+            PageVisit.system_role,
+            func.avg(PageVisit.duration_seconds).label("avg_duration"),
+            func.count(PageVisit.id).label("visits"),
+        )
+        .filter(PageVisit.duration_seconds > 0)
+        .group_by(
+            PageVisit.user_id,
+            PageVisit.username,
+            PageVisit.display_name,
+            PageVisit.system_role,
+        )
+        .order_by(func.avg(PageVisit.duration_seconds).desc())
+        .limit(10)
+        .all()
+    )
+
+    tab_distribution = (
+        base.with_entities(
+            PageVisit.tab_key,
+            PageVisit.tab_title,
+            func.count(PageVisit.id).label("visits"),
+            func.count(func.distinct(PageVisit.user_id)).label("unique_users"),
+            func.avg(func.nullif(PageVisit.duration_seconds, 0)).label("avg_duration"),
+        )
+        .group_by(PageVisit.tab_key, PageVisit.tab_title)
+        .order_by(func.count(PageVisit.id).desc())
+        .limit(10)
+        .all()
+    )
+
     role_distribution = (
         base.with_entities(
             PageVisit.system_role,
@@ -589,6 +624,27 @@ def get_stats(
             }
             for row in top_users
         ],
+        "top_duration_users": [
+            {
+                "user_id": row.user_id,
+                "username": row.username,
+                "display_name": row.display_name,
+                "system_role": row.system_role,
+                "avg_duration_seconds": round(float(row.avg_duration or 0), 1),
+                "visits": row.visits,
+            }
+            for row in top_duration_users
+        ],
+        "tab_distribution": [
+            {
+                "tab_key": row.tab_key,
+                "tab_title": row.tab_title,
+                "visits": row.visits,
+                "unique_users": row.unique_users,
+                "avg_duration_seconds": round(float(row.avg_duration or 0), 1),
+            }
+            for row in tab_distribution
+        ],
         "role_distribution": [
             {
                 "system_role": row.system_role,
@@ -646,10 +702,21 @@ def get_click_stats(
         base.with_entities(
             ClickEvent.event_key,
             ClickEvent.event_label,
+            ClickEvent.page_key,
+            ClickEvent.page_title,
+            ClickEvent.tab_key,
+            ClickEvent.tab_title,
             func.count(ClickEvent.id).label("clicks"),
             func.count(func.distinct(ClickEvent.user_id)).label("unique_users"),
         )
-        .group_by(ClickEvent.event_key, ClickEvent.event_label)
+        .group_by(
+            ClickEvent.event_key,
+            ClickEvent.event_label,
+            ClickEvent.page_key,
+            ClickEvent.page_title,
+            ClickEvent.tab_key,
+            ClickEvent.tab_title,
+        )
         .order_by(func.count(ClickEvent.id).desc())
         .limit(10)
         .all()
@@ -678,11 +745,22 @@ def get_click_stats(
         base.with_entities(
             ClickEvent.event_key,
             ClickEvent.event_label,
+            ClickEvent.page_key,
+            ClickEvent.page_title,
+            ClickEvent.tab_key,
+            ClickEvent.tab_title,
             func.count(ClickEvent.id).label("clicks"),
             func.count(func.distinct(ClickEvent.user_id)).label("unique_users"),
         )
         .filter(ClickEvent.event_key.like("chart:%"))
-        .group_by(ClickEvent.event_key, ClickEvent.event_label)
+        .group_by(
+            ClickEvent.event_key,
+            ClickEvent.event_label,
+            ClickEvent.page_key,
+            ClickEvent.page_title,
+            ClickEvent.tab_key,
+            ClickEvent.tab_title,
+        )
         .order_by(func.count(ClickEvent.id).desc())
         .limit(10)
         .all()
@@ -729,6 +807,10 @@ def get_click_stats(
             {
                 "event_key": row.event_key,
                 "event_label": row.event_label,
+                "page_key": row.page_key,
+                "page_title": row.page_title,
+                "tab_key": row.tab_key,
+                "tab_title": row.tab_title,
                 "clicks": row.clicks,
                 "unique_users": row.unique_users,
             }
@@ -748,6 +830,10 @@ def get_click_stats(
             {
                 "event_key": row.event_key,
                 "event_label": row.event_label,
+                "page_key": row.page_key,
+                "page_title": row.page_title,
+                "tab_key": row.tab_key,
+                "tab_title": row.tab_title,
                 "clicks": row.clicks,
                 "unique_users": row.unique_users,
             }
