@@ -248,7 +248,7 @@ class TestImportAttendanceReport:
         assert float(schedule.call_duration) == 4.5       # 2.0 + 2.5
         assert float(schedule.organize_duration) == 0.7   # 0.3 + 0.4
         # Weighted averages
-        expected_punctuality = round((88.89 * 4.5 + 95.56 * 4.5) / 9.0, 2)
+        expected_punctuality = round((88.89 * 4.5 + 95.56 * 4.5) / 9.0, 4)
         assert float(schedule.punctuality_rate) == expected_punctuality
 
         # time_segments should contain 2 entries with extended fields
@@ -281,7 +281,7 @@ class TestImportAttendanceReport:
 
         assert result["schedules"] == 1
         schedule = db.query(Schedule).first()
-        assert schedule.schedule_type == '公休'
+        assert schedule.schedule_type == '休息'
         assert float(schedule.work_hours) == 0
         assert schedule.shift_name == '休息'
 
@@ -433,8 +433,8 @@ class TestImportAttendanceReport:
         assert result["schedules"] == 1
         schedule = db.query(Schedule).first()
         total_hours = 8.5  # 4.5 + 4.0
-        expected_util = round((71.11 * 4.5 + 82.50 * 4.0) / total_hours, 2)
-        expected_attend = round((90.0 * 4.5 + 85.0 * 4.0) / total_hours, 2)
+        expected_util = round((71.11 * 4.5 + 82.50 * 4.0) / total_hours, 4)
+        expected_attend = round((90.0 * 4.5 + 85.0 * 4.0) / total_hours, 4)
         assert float(schedule.utilization_rate) == expected_util
         assert float(schedule.attendance_rate) == expected_attend
 
@@ -476,7 +476,7 @@ class TestImportAttendanceReport:
         assert '18:30' in starts
         # Verify weighted aggregation (4.5 + 3.5 = 8.0)
         assert float(schedule.work_hours) == 8.0
-        expected_punctuality = round((88.0 * 4.5 + 98.0 * 3.5) / 8.0, 2)
+        expected_punctuality = round((88.0 * 4.5 + 98.0 * 3.5) / 8.0, 4)
         assert float(schedule.punctuality_rate) == expected_punctuality
 
     def test_import_dedup_does_not_remove_different_segments(self, db):

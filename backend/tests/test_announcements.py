@@ -39,6 +39,14 @@ client = TestClient(app)
 def setup_module():
     Base.metadata.drop_all(bind=engine)
     init_db()
+    db = SessionLocal()
+    try:
+        from app.models.user import User
+        if not db.query(User).filter(User.id == 1).first():
+            db.add(User(id=1, username="announcement_admin", password_hash="x", role="admin", is_active=True))
+            db.commit()
+    finally:
+        db.close()
 
 
 def teardown_module():
@@ -271,7 +279,8 @@ class TestDashboardStats:
         resp = client.get("/api/stats")
         data = resp.json()
         assert data["latest_data_date"] == "2026-05-30"
-        assert data["latest_attendance"] == 1
+        # 出勤口径：正常 + 迟到 + 早退 + 加班
+        assert data["latest_attendance"] == 2
         assert data["latest_late"] == 1
         assert data["latest_absent"] == 1
         assert data["latest_leave"] == 1
@@ -291,10 +300,10 @@ class TestDashboardStats:
         resp = client.get("/api/stats")
         data = resp.json()
         assert data["latest_data_date"] == "2026-05-30"
-        assert data["latest_attendance"] == 0
+        assert data["latest_attendance"] == 1
         assert data["latest_late"] == 1
 
-    def test_stats_date_from_checkin_not_report(self):
+    def test_stats_date_from_daily_report(self):
         db = SessionLocal()
         try:
             emp = self._seed_employee(db)
@@ -306,7 +315,8 @@ class TestDashboardStats:
 
         resp = client.get("/api/stats")
         data = resp.json()
-        assert data["latest_data_date"] == "2026-06-01"
+        # 最新数据日期以考勤日报为准（签到导入后会重算日报）
+        assert data["latest_data_date"] == "2026-05-31"
 
     def test_stats_employee_count_excludes_inactive(self):
         db = SessionLocal()

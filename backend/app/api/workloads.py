@@ -544,9 +544,10 @@ def get_daily_production(
         end = date(year, month, last_day)
     else:
         now = datetime.now()
-        start = date(now.year, now.month, 1)
-        _, last_day = monthrange(now.year, now.month)
-        end = date(now.year, now.month, last_day)
+        year, month = now.year, now.month
+        start = date(year, month, 1)
+        _, last_day = monthrange(year, month)
+        end = date(year, month, last_day)
 
     emp_accounts = {
         e[0] for e in apply_legacy_employee_scope(
@@ -616,9 +617,10 @@ def get_team_production(
         end = date(year, month, last_day)
     else:
         now = datetime.now()
-        start = date(now.year, now.month, 1)
-        _, last_day = monthrange(now.year, now.month)
-        end = date(now.year, now.month, last_day)
+        year, month = now.year, now.month
+        start = date(year, month, 1)
+        _, last_day = monthrange(year, month)
+        end = date(year, month, last_day)
 
     employees = apply_legacy_employee_scope(
         db.query(Employee).filter(Employee.status == "在职"), current_user

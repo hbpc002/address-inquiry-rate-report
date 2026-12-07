@@ -38,6 +38,14 @@ client = TestClient(app)
 def setup_module():
     Base.metadata.drop_all(bind=engine)
     init_db()
+    db = SessionLocal()
+    try:
+        from app.models.user import User
+        if not db.query(User).filter(User.id == 1).first():
+            db.add(User(id=1, username="recycle_admin", password_hash="x", role="admin", is_active=True))
+            db.commit()
+    finally:
+        db.close()
 
 
 def teardown_module():
@@ -45,8 +53,10 @@ def teardown_module():
 
 
 def _clean_tables(db):
-    for table in ["monthly_reports", "daily_reports", "schedules", "employees"]:
-        db.execute(text(f"DELETE FROM {table}"))
+    db.execute(text(
+        "TRUNCATE TABLE monthly_reports, daily_reports, schedules, shift_types, "
+        "employees RESTART IDENTITY CASCADE"
+    ))
     db.commit()
 
 

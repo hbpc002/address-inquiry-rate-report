@@ -49,7 +49,10 @@ const stubs = {
   'el-time-picker': { template: '<div />' },
   'el-select': { template: '<div><slot /></div>' },
   'el-option': { template: '<div />' },
-  'el-table': { template: '<div><slot /></div>' },
+  'el-table': {
+    methods: { clearSelection: () => {} },
+    template: '<div><slot /></div>'
+  },
   'el-table-column': { template: '<div />' },
   'el-dialog': { template: '<div><slot /><slot name="footer" /></div>' },
   'el-upload': { template: '<div><slot /><slot name="tip" /></div>' },

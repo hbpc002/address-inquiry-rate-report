@@ -216,7 +216,7 @@
         </template>
       </div>
 
-      <el-tabs v-model="dimension" @tab-change="handleDimensionChange">
+      <el-tabs v-model="dimension">
         <el-tab-pane label="员工" name="employee" />
         <el-tab-pane label="班组" name="team" />
         <el-tab-pane label="行分类" name="group" />
@@ -224,7 +224,7 @@
         <el-tab-pane label="按日趋势" name="day" />
       </el-tabs>
 
-      <el-table v-loading="drillLoading" :data="tableData" border stripe max-height="calc(100vh - 520px)">
+      <el-table v-loading="drillLoading" :data="pagedTableData" border stripe max-height="calc(100vh - 520px)">
         <template v-if="dimension === 'employee'">
           <el-table-column prop="kf_id" label="客服工号" width="120" sortable />
           <el-table-column prop="name" label="姓名" width="90" sortable />
@@ -264,6 +264,15 @@
           </template>
         </el-table-column>
       </el-table>
+      <el-pagination
+        v-if="tableData.length > tablePageSize"
+        v-model:current-page="tablePage"
+        v-model:page-size="tablePageSize"
+        :total="tableData.length"
+        :page-sizes="[20, 50, 100]"
+        layout="total, sizes, prev, pager, next"
+        class="table-pagination"
+      />
     </el-card>
   </div>
 </template>
@@ -372,6 +381,13 @@ const teamMemberItems = computed(() => {
   const members = (result.value.employees || []).filter(item => teamKey(item.dept, item.team) === drillTeamKey.value)
   const teamLabel = drillTeam.value?.team_label || drillTeam.value?.team || ''
   return enrichEmployees(members).map(item => ({ ...item, team_label: teamLabel }))
+})
+
+const tablePage = ref(1)
+const tablePageSize = ref(20)
+const pagedTableData = computed(() => {
+  const start = (tablePage.value - 1) * tablePageSize.value
+  return tableData.value.slice(start, start + tablePageSize.value)
 })
 
 const tableData = computed(() => {
@@ -541,10 +557,14 @@ async function loadDrillData(key) {
   }
 }
 
+let reportRequestId = 0
+
 async function loadData() {
   clearTeamDrill()
+  const requestId = ++reportRequestId
   try {
     const res = await api.get('/marketing/report', { params: buildParams() })
+    if (requestId !== reportRequestId) return
     Object.assign(stats, res.data.stats)
     result.value = res.data
     Object.assign(options, res.data.options || {})
@@ -557,6 +577,7 @@ async function loadData() {
     options.team_options = decorateTeamOptions(rawTeamOptions, TEAM_DECORATE_OPTIONS)
     options.class_options = decorateClassOptions(rawClassOptions)
   } catch (e) {
+    if (requestId !== reportRequestId) return
     ElMessage.error(e.response?.data?.detail || '加载失败')
   }
 }
@@ -599,10 +620,6 @@ function formatOpeningRate(value) {
   return `${(Number(value) * 100).toFixed(2)}%`
 }
 
-function handleDimensionChange() {
-  if (!teamDrillActive.value) loadData()
-}
-
 function handleTeamFilterChange(value) {
   if (value) searchForm.class_key = ''
   loadData()
@@ -640,6 +657,15 @@ watch(decoratedTeams, (teams) => {
   if (drillTeamKey.value && !teams.some(item => item.team_key === drillTeamKey.value)) {
     clearTeamDrill()
   }
+})
+
+watch([dimension, tablePageSize], () => {
+  tablePage.value = 1
+})
+
+watch(tableData, () => {
+  const maxPage = Math.max(1, Math.ceil(tableData.value.length / tablePageSize.value))
+  if (tablePage.value > maxPage) tablePage.value = maxPage
 })
 
 onMounted(loadData)
@@ -695,5 +721,9 @@ onMounted(loadData)
 .chart-col :deep(.chart-card) {
   border: 1px solid #ebeef5;
   border-radius: 6px;
+}
+.table-pagination {
+  margin-top: 12px;
+  justify-content: flex-end;
 }
 </style>

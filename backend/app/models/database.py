@@ -50,6 +50,7 @@ def init_db():
 
     Base.metadata.create_all(bind=engine)
     _migrate_db()
+    _ensure_marketing_indexes()
     _init_default_data()
 
 
@@ -302,6 +303,46 @@ def _migrate_db():
         db.rollback()
     finally:
         db.close()
+
+
+def _ensure_marketing_indexes():
+    """营销统计高频查询的复合索引。
+
+    使用 CREATE INDEX CONCURRENTLY，避免部署时阻塞营销明细的导入/写入；
+    advisory lock 防止多 worker 同时启动时并发建索引冲突。
+    """
+    from sqlalchemy import text
+
+    index_defs = [
+        ("ix_marketing_details_finish_date_kf_id", "marketing_details (finish_date, kf_id)"),
+        ("ix_marketing_details_finish_date_data_type", "marketing_details (finish_date, data_type)"),
+    ]
+    lock_key = 1836274034
+    try:
+        with engine.connect() as conn:
+            conn = conn.execution_options(isolation_level="AUTOCOMMIT")
+            conn.execute(text(f"SELECT pg_advisory_lock({lock_key})"))
+            try:
+                conn.execute(text("SET lock_timeout = '10s'"))
+                for name, target in index_defs:
+                    invalid = conn.execute(text(
+                        "SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+                        "WHERE c.relname = :name AND NOT i.indisvalid"
+                    ), {"name": name}).first()
+                    if invalid:
+                        try:
+                            conn.execute(text(f"DROP INDEX CONCURRENTLY IF EXISTS {name}"))
+                        except Exception as e:
+                            print(f"Failed to drop invalid index {name}: {e}")
+                            continue
+                    try:
+                        conn.execute(text(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {target}"))
+                    except Exception as e:
+                        print(f"Failed to create index {name}: {e}")
+            finally:
+                conn.execute(text(f"SELECT pg_advisory_unlock({lock_key})"))
+    except Exception as e:
+        print(f"Marketing index migration skipped: {e}")
 
 
 def _migrate_legacy_user_departments(db):

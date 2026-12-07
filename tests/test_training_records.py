@@ -32,15 +32,12 @@ def ensure_tables():
 
 
 def clear_tables(db):
-    db.query(TrainingRecord).delete()
-    db.query(WorkHourThreshold).delete()
-    db.query(DailyReport).delete()
-    db.query(Checkin).delete()
-    db.query(Schedule).delete()
-    db.query(ShiftType).delete()
-    db.query(Employee).delete()
-    db.query(User).delete()
-    db.query(Role).delete()
+    from sqlalchemy import text
+    db.execute(text(
+        "TRUNCATE TABLE training_records, work_hour_thresholds, daily_reports, "
+        "checkins, schedules, shift_types, employees, users, roles "
+        "RESTART IDENTITY CASCADE"
+    ))
     db.commit()
 
 
@@ -462,7 +459,6 @@ def test_import_training_records_endpoint():
         db.add(emp)
         db.commit()
         db.refresh(emp)
-    db.close()
 
     today = datetime.now().date().strftime("%Y%m%d")
     xlsx_bytes = _build_simple_xlsx_training(today)
@@ -496,7 +492,6 @@ def test_import_training_records_endpoint():
     assert data["batch"]
     assert "成功导入 1 条培训记录" in data["message"]
 
-    db = _SessionLocal()
     records = db.query(TrainingRecord).filter(TrainingRecord.emp_no == "E001").all()
     assert len(records) == 1
     assert records[0].duration_minutes == 90

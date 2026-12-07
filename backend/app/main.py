@@ -1,6 +1,7 @@
 import os
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -51,6 +52,23 @@ async def global_exception_handler(request, exc):
         content={"detail": f"服务器内部错误: {str(exc)}"
     }
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request, exc: RequestValidationError):
+    # 默认处理器在 fastapi 0.104 + pydantic 2.7 下可能因 PydanticUndefined 序列化失败而变成 500
+    def _safe(value):
+        try:
+            json.dumps(value)
+            return value
+        except (TypeError, ValueError):
+            return str(value)
+
+    errors = []
+    for err in exc.errors():
+        item = {key: _safe(val) for key, val in err.items() if key != "ctx"}
+        errors.append(item)
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 app.add_middleware(
     CORSMiddleware,

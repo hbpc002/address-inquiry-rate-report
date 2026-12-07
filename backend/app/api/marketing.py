@@ -579,19 +579,29 @@ def _fallback_row(rules: List[Dict[str, Any]]) -> Optional[str]:
     return None
 
 
-def _xszb_org_map(db: Session) -> Dict[str, str]:
-    result: Dict[str, str] = {}
-    details = db.query(MarketingDetail).filter(_source_condition(SOURCE_XSZB)).order_by(
-        MarketingDetail.finish_date.desc(), MarketingDetail.id.desc()
+def _xszb_org_map(db: Session, kf_ids: Optional[set] = None) -> Dict[str, str]:
+    """取每个工号最新的线上直办组织，只返回需要字段。
+
+    传入 kf_ids 时仅查询这些工号，避免每次请求全量扫描历史明细。
+    """
+    if kf_ids is not None and not kf_ids:
+        return {}
+    kf_expr = func.upper(func.trim(MarketingDetail.kf_id))
+    org_expr = func.coalesce(
+        func.nullif(func.trim(MarketingDetail.organization), ""),
+        func.trim(MarketingDetail.org_name),
+    )
+    query = db.query(kf_expr, org_expr).filter(_source_condition(SOURCE_XSZB))
+    if kf_ids is not None:
+        query = query.filter(kf_expr.in_(kf_ids))
+    rows = query.distinct(kf_expr).order_by(
+        kf_expr, MarketingDetail.finish_date.desc(), MarketingDetail.id.desc()
     ).all()
-    for detail in details:
-        key = _norm_emp_no(detail.kf_id)
-        if not key or key in result:
-            continue
-        org = (detail.organization or "").strip() or (detail.org_name or "").strip()
-        if org:
-            result[key] = org
-    return result
+    return {
+        key: str(org).strip()
+        for key, org in rows
+        if key and str(org or "").strip()
+    }
 
 
 def _classify_online_row(detail: MarketingDetail, config: Dict[str, Any], cache: Dict[str, str]) -> Optional[str]:
@@ -883,9 +893,30 @@ def _match_valid_filter(detail: MarketingDetail, valid_type: str) -> bool:
     return _valid_key(detail.valid_type or "") == mapping.get(valid_type)
 
 
+_REPORT_DETAIL_COLUMNS = (
+    MarketingDetail.kf_id,
+    MarketingDetail.org_name,
+    MarketingDetail.organization,
+    MarketingDetail.tenant,
+    MarketingDetail.data_type,
+    MarketingDetail.channel,
+    MarketingDetail.pos_sequence,
+    MarketingDetail.develop_depart_name,
+    MarketingDetail.service_type,
+    MarketingDetail.area_name,
+    MarketingDetail.tb_region_name,
+    MarketingDetail.lh_qh,
+    MarketingDetail.valid_type,
+    MarketingDetail.product_id,
+    MarketingDetail.product_name,
+    MarketingDetail.finish_date,
+    MarketingDetail.trade_id,
+)
+
+
 def _compute_report(db: Session, start: date, end: date, filters: Dict[str, Any], current_user: dict) -> Dict[str, Any]:
     query = apply_marketing_scope(
-        db.query(MarketingDetail).filter(
+        db.query(*_REPORT_DETAIL_COLUMNS).filter(
             MarketingDetail.finish_date >= start,
             MarketingDetail.finish_date <= end,
         ),
@@ -900,7 +931,10 @@ def _compute_report(db: Session, start: date, end: date, filters: Dict[str, Any]
     emps = _emp_map(db)
     team_leaders = _team_leader_map(emps)
     config = _overall_config(db)
-    org_map = _xszb_org_map(db)
+    detail_kf_ids = {
+        _norm_emp_no(detail.kf_id) for detail in details if detail.kf_id
+    }
+    org_map = _xszb_org_map(db, detail_kf_ids)
     group_cache: Dict[str, str] = {}
     department_group_names, resolve_dept_group = build_department_group_context(db)
     dept_group_cache: Dict[str, str] = {}
@@ -911,7 +945,19 @@ def _compute_report(db: Session, start: date, end: date, filters: Dict[str, Any]
             dept_group_cache[key] = resolve_dept_group(key)
         return dept_group_cache[key]
 
-    prepared = []
+    group_name = filters.get("group_name") or ""
+    dept = (filters.get("dept") or "").strip()
+    department_group = (filters.get("department_group") or "").strip()
+    team = filters.get("team") or ""
+    class_name = filters.get("class_name") or ""
+    name = filters.get("name") or ""
+    emp_no = filters.get("emp_no") or ""
+    org_name = filters.get("org_name") or ""
+    business_type = filters.get("business_type") or ""
+    valid_type = filters.get("valid_type") or ""
+    lh_qh = filters.get("lh_qh") or ""
+    product = filters.get("product") or ""
+
     all_groups = set()
     all_teams = set()
     all_team_options = set()
@@ -919,6 +965,7 @@ def _compute_report(db: Session, start: date, end: date, filters: Dict[str, Any]
     all_class_options = set()
     all_orgs = set()
     all_products = set()
+    filtered = []
     for detail in details:
         emp = emps.get(_norm_emp_no(detail.kf_id))
         if _detail_source(detail) == SOURCE_FWGD:
@@ -927,7 +974,6 @@ def _compute_report(db: Session, start: date, end: date, filters: Dict[str, Any]
         else:
             group = _classify_online_row(detail, config, group_cache) or UNCLASSIFIED_GROUP
             effective_org = _detail_value(detail, "org_name")
-        prepared.append((detail, emp, group, effective_org))
         emp_dept = effective_dept(emp)
         emp_dept_group = dept_group_of(emp_dept)
         emp_team = effective_team(emp)
@@ -943,21 +989,6 @@ def _compute_report(db: Session, start: date, end: date, filters: Dict[str, Any]
         if detail.product_id or detail.product_name:
             all_products.add(detail.product_id or detail.product_name)
 
-    group_name = filters.get("group_name") or ""
-    dept = (filters.get("dept") or "").strip()
-    department_group = (filters.get("department_group") or "").strip()
-    team = filters.get("team") or ""
-    class_name = filters.get("class_name") or ""
-    name = filters.get("name") or ""
-    emp_no = filters.get("emp_no") or ""
-    org_name = filters.get("org_name") or ""
-    business_type = filters.get("business_type") or ""
-    valid_type = filters.get("valid_type") or ""
-    lh_qh = filters.get("lh_qh") or ""
-    product = filters.get("product") or ""
-
-    filtered = []
-    for detail, emp, group, effective_org in prepared:
         if group_name and group != group_name:
             continue
         if dept and effective_dept(emp) != dept:

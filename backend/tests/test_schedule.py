@@ -52,8 +52,10 @@ def teardown_module():
 
 
 def _clean_tables(db):
-    for table in ["schedules", "shift_types", "employees"]:
-        db.execute(text(f"DELETE FROM {table}"))
+    db.execute(text(
+        "TRUNCATE TABLE daily_reports, monthly_reports, schedules, shift_types, "
+        "employees RESTART IDENTITY CASCADE"
+    ))
     db.commit()
 
 
@@ -193,7 +195,8 @@ class TestScheduleDeleteBatch:
 
     def test_batch_delete_no_ids(self):
         resp = client.delete("/api/schedules/batch")
-        assert resp.status_code == 422
+        assert resp.status_code == 400
+        assert "请选择" in resp.json()["detail"]
 
     def test_batch_delete_empty_ids(self):
         resp = client.delete("/api/schedules/batch", params={"ids": []})

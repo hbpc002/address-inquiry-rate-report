@@ -8,6 +8,7 @@ BASE = ROOT / 'backend'
 sys.path.insert(0, str(BASE))
 
 import pytest
+from sqlalchemy import text
 from app.models.database import SessionLocal, engine, Base
 from app.models.workload import Workload
 from app.models.employee import Employee
@@ -70,7 +71,7 @@ def setup_db():
     db = SessionLocal()
     try:
         db.query(Workload).delete()
-        db.query(Employee).delete()
+        db.execute(text("TRUNCATE TABLE employees RESTART IDENTITY CASCADE"))
         if not db.query(User).filter(User.id == 1).first():
             db.add(User(id=1, username="workload_admin", password_hash=get_password_hash("pass"), role="admin"))
         db.commit()
@@ -80,7 +81,7 @@ def setup_db():
     db = SessionLocal()
     try:
         db.query(Workload).delete()
-        db.query(Employee).delete()
+        db.execute(text("TRUNCATE TABLE employees RESTART IDENTITY CASCADE"))
         db.commit()
     finally:
         db.close()

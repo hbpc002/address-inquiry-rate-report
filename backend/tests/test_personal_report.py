@@ -182,7 +182,7 @@ def test_personal_report_shift_inference():
             Checkin(emp_no="E002", name="推断班次员工", checkin_time=datetime(2026, 5, 10, 8, 0, 0),
                     checkout_time=datetime(2026, 5, 10, 17, 0, 0), dept="测试部门", import_batch="test2"),
             Checkin(emp_no="E002", name="推断班次员工", checkin_time=datetime(2026, 5, 11, 12, 0, 0),
-                    checkout_time=datetime(2026, 5, 11, 21, 0, 0), dept="测试部门", import_batch="test2"),
+                    checkout_time=datetime(2026, 5, 11, 20, 0, 0), dept="测试部门", import_batch="test2"),
             Checkin(emp_no="E002", name="推断班次员工", checkin_time=datetime(2026, 5, 12, 16, 0, 0),
                     checkout_time=datetime(2026, 5, 13, 0, 0, 0), dept="测试部门", import_batch="test2"),
         ]

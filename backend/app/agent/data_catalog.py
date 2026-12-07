@@ -9,6 +9,8 @@ SYSTEM_TABLES = frozenset({
     "operation_logs",
     "agent_conversations",
     "agent_messages",
+    "page_visits",
+    "click_events",
 })
 
 TABLE_CATALOG = [

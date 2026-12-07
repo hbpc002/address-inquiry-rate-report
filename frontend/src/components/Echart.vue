@@ -157,7 +157,7 @@ onUnmounted(() => {
 
 watch(() => props.options, (newOptions) => {
   chartInstance?.setOption(withTooltipLayer(newOptions), true)
-}, { deep: true })
+})
 
 defineExpose({
   resize,

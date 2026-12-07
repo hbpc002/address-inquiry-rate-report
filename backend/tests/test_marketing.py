@@ -1089,3 +1089,24 @@ class TestAssignedTeamMerge:
         }).json()
         emp_nos = sorted(item["kf_id"] for item in report["employees"])
         assert emp_nos == ["KF001", "KF009"]
+
+
+class TestXszbOrgMapOptimization:
+    def test_returns_latest_org_and_restricts_to_requested_kf_ids(self):
+        from app.api.marketing import _xszb_org_map
+
+        _clean()
+        db = SessionLocal()
+        try:
+            db.add_all([
+                MarketingDetail(kf_id="kf001", data_type="xszb", organization="旧组织", finish_date=date(2026, 1, 1)),
+                MarketingDetail(kf_id="KF001", data_type="xszb", organization="新组织", finish_date=date(2026, 2, 1)),
+                MarketingDetail(kf_id="KF002", data_type="xszb", organization="其他组织", finish_date=date(2026, 2, 1)),
+            ])
+            db.commit()
+
+            assert _xszb_org_map(db, {"KF001"}) == {"KF001": "新组织"}
+            assert _xszb_org_map(db, set()) == {}
+            assert _xszb_org_map(db)["KF002"] == "其他组织"
+        finally:
+            db.close()

@@ -122,6 +122,7 @@ def _create_test_workloads(db, emp_map):
             w = Workload(
                 account=emp_no,
                 date=d,
+                import_batch="test-batch",
                 metrics={
                     "呼入人工服务-人工服务-通话次数": 50,
                     "呼入人工服务-工单-生成总量": 10,
@@ -251,7 +252,7 @@ class TestExportEndpoints:
             assert "== 月度统计 ==" in body
             assert "== 每日工时趋势 ==" in body
             assert "== 班组工时 ==" in body
-            assert "E001" in body
+            assert "热线一组" in body
         finally:
             db.close()
 

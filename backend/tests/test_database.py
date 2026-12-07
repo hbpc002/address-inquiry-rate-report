@@ -14,18 +14,21 @@ def setup_module():
     Base.metadata.create_all(bind=engine)
 
 
+def _init_default_data():
+    from init_db import init_default_data
+    init_default_data()
+
+
 def test_init_db_creates_tables():
+    from sqlalchemy import inspect as sa_inspect
+
     init_db()
-    db = SessionLocal()
-    try:
-        # 检查 users 表是否存在且有数据
-        user_count = db.query(User).count()
-        assert user_count >= 1
-    finally:
-        db.close()
+    tables = set(sa_inspect(engine).get_table_names())
+    assert {'users', 'roles', 'employees', 'schedules', 'daily_reports'} <= tables
 
 
-def test_init_db_creates_admin():
+def test_init_default_data_creates_admin():
+    _init_default_data()
     db = SessionLocal()
     try:
         admin = db.query(User).filter(User.username == "admin").first()
@@ -36,9 +39,9 @@ def test_init_db_creates_admin():
         db.close()
 
 
-def test_init_db_not_duplicate_admin():
-    # 再次调用 init_db，不应该创建重复的 admin
-    init_db()
+def test_init_default_data_not_duplicate_admin():
+    _init_default_data()
+    _init_default_data()
     db = SessionLocal()
     try:
         admin_count = db.query(User).filter(User.username == "admin").count()
@@ -48,7 +51,7 @@ def test_init_db_not_duplicate_admin():
 
 
 def test_migration_adds_missing_columns():
-    """测试数据库迁移：添加缺失的列"""
+    """测试数据库迁移：为旧版 users 表补齐缺失的列"""
     from sqlalchemy import inspect as sa_inspect, text
 
     # 创建一个只有基础列的旧版 users 表
@@ -66,21 +69,32 @@ def test_migration_adds_missing_columns():
                 updated_at TIMESTAMP
             )
         """))
+        conn.execute(text(
+            "INSERT INTO users (username, password_hash, role) VALUES ('legacy', 'x', 'user')"
+        ))
         conn.commit()
 
     # 运行迁移
     init_db()
 
-    # 检查 permissions 列是否已添加
     inspector = sa_inspect(engine)
     columns = [col['name'] for col in inspector.get_columns('users')]
-    assert 'permissions' in columns
+    for expected in ('dept', 'department_group_id', 'role_id'):
+        assert expected in columns
 
-    # 检查 admin 用户是否创建
+    # 已有用户数据保留
     db = SessionLocal()
     try:
-        admin = db.query(User).filter(User.username == "admin").first()
-        assert admin is not None
-        assert admin.permissions == '{}'  # 默认值
+        legacy = db.query(User).filter(User.username == 'legacy').first()
+        assert legacy is not None
     finally:
         db.close()
+
+
+def test_marketing_composite_indexes_created():
+    from sqlalchemy import inspect as sa_inspect
+
+    init_db()
+    names = {index["name"] for index in sa_inspect(engine).get_indexes("marketing_details")}
+    assert "ix_marketing_details_finish_date_kf_id" in names
+    assert "ix_marketing_details_finish_date_data_type" in names

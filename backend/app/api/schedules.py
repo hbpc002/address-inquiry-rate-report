@@ -357,7 +357,7 @@ def update_schedule(
 
 @router.delete("/batch", response_model=dict)
 def batch_delete_schedules(
-    ids: list[int] = Query(...),
+    ids: Optional[list[int]] = Query(None),
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
 ):
