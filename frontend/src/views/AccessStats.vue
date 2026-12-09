@@ -61,6 +61,7 @@
         <el-form-item>
           <el-button-group>
             <el-button size="small" @click="quickRange(0)">今天</el-button>
+            <el-button size="small" @click="quickYesterday">昨天</el-button>
             <el-button size="small" @click="quickRange(7)">近7天</el-button>
             <el-button size="small" @click="quickRange(30)">近30天</el-button>
             <el-button size="small" @click="quickMonth">本月</el-button>
@@ -85,6 +86,44 @@
           title="当前角色无访问明细查看权限，仅显示统计图表"
           style="margin-bottom: 16px"
         />
+        <el-card shadow="hover" class="chart-row">
+          <template #header>
+            <div class="card-header">
+              <span>实时在线（{{ activeVisits.length }}）</span>
+              <el-button size="small" :loading="activeLoading" data-track-key="access_stats.active_refresh" data-track-label="刷新在线" @click="loadActive">刷新</el-button>
+            </div>
+          </template>
+          <el-alert
+            v-if="!userStore.hasPermission('access_stats.view_all')"
+            type="info"
+            :closable="false"
+            title="当前仅显示本人的在线访问"
+            style="margin-bottom: 12px"
+          />
+          <el-table :data="activeVisits" size="small" border v-loading="activeLoading" max-height="260">
+            <el-table-column label="人员" width="130">
+              <template #default="{ row }">{{ row.display_name || row.username }}</template>
+            </el-table-column>
+            <el-table-column prop="system_role" label="角色" width="100" />
+            <el-table-column label="页面" min-width="160">
+              <template #default="{ row }">{{ pageDisplayName(row) }}</template>
+            </el-table-column>
+            <el-table-column label="Tab" width="130">
+              <template #default="{ row }">{{ row.tab_title || row.tab_key || '-' }}</template>
+            </el-table-column>
+            <el-table-column label="进入时间" width="170">
+              <template #default="{ row }">{{ formatTime(row.enter_at) }}</template>
+            </el-table-column>
+            <el-table-column label="已停留" width="110">
+              <template #default="{ row }">{{ formatSeconds(row.duration_seconds) }}</template>
+            </el-table-column>
+            <el-table-column label="最近活跃" width="110">
+              <template #default="{ row }">{{ formatSeconds(row.idle_seconds) }}前</template>
+            </el-table-column>
+          </el-table>
+          <div v-if="!activeVisits.length" class="empty-tip">当前无在线访问</div>
+        </el-card>
+
         <div class="stat-cards">
           <el-card shadow="hover"><el-statistic title="总访问人次" :value="stats.total_visits || 0" /></el-card>
           <el-card shadow="hover"><el-statistic title="访问人数" :value="stats.unique_users || 0" /></el-card>
@@ -182,6 +221,35 @@
         </el-card>
       </el-tab-pane>
 
+      <el-tab-pane label="时段分析" name="time">
+        <el-card shadow="hover" class="chart-row">
+          <template #header>
+            <div class="card-header">
+              <span>访问时间分布</span>
+              <div class="heatmap-controls">
+                <el-radio-group v-model="heatmapDimension" size="small">
+                  <el-radio-button value="page">按页面</el-radio-button>
+                  <el-radio-button value="user">按人员</el-radio-button>
+                </el-radio-group>
+                <el-radio-group v-model="heatmapMetric" size="small">
+                  <el-radio-button value="visits">访问次数</el-radio-button>
+                  <el-radio-button value="duration">停留时长</el-radio-button>
+                  <el-radio-button value="users">访问人数</el-radio-button>
+                </el-radio-group>
+              </div>
+            </div>
+          </template>
+          <Echart
+            :options="heatmapOption"
+            height="420px"
+            track-key="access_stats.time_heatmap"
+            track-label="访问统计-时间分布热力图"
+            @click="handleHeatmapClick"
+          />
+          <div class="form-tip">单日按小时、多日按天聚合；点击单元格可按页面或人员筛选。</div>
+        </el-card>
+      </el-tab-pane>
+
       <el-tab-pane label="按人员查看" name="person">
         <el-alert
           v-if="!canViewRecords"
@@ -223,6 +291,50 @@
             </el-card>
           </el-col>
         </el-row>
+        <el-card v-if="canViewRecords" shadow="never" class="table-card">
+          <template #header><span>人员活动汇总</span></template>
+          <el-table :data="personActivityRows" border stripe v-loading="personActivityLoading">
+            <el-table-column label="日期" width="110">
+              <template #default="{ row }">{{ String(row.day || '').slice(0, 10) }}</template>
+            </el-table-column>
+            <el-table-column label="人员" width="120">
+              <template #default="{ row }">{{ row.display_name || row.username }}</template>
+            </el-table-column>
+            <el-table-column label="页面" min-width="160">
+              <template #default="{ row }">{{ pageDisplayName(row) }}</template>
+            </el-table-column>
+            <el-table-column label="Tab" width="120">
+              <template #default="{ row }">{{ row.tab_title || row.tab_key || '-' }}</template>
+            </el-table-column>
+            <el-table-column prop="visits" label="访问次数" width="90" />
+            <el-table-column label="停留时长" width="110">
+              <template #default="{ row }">{{ formatSeconds(row.total_duration_seconds) }}</template>
+            </el-table-column>
+            <el-table-column v-if="canViewClicks" prop="click_count" label="点击次数" width="90" />
+            <el-table-column v-if="canViewClicks" label="操作摘要" min-width="200">
+              <template #default="{ row }">
+                <template v-if="row.events?.length">
+                  <el-tag v-for="event in row.events.slice(0, 3)" :key="event.label" size="small" class="ops-tag">
+                    {{ event.label }}×{{ event.count }}
+                  </el-tag>
+                  <el-link v-if="row.events.length > 3" type="primary" @click="showOps(row)">
+                    +{{ row.events.length - 3 }}
+                  </el-link>
+                </template>
+                <span v-else>-</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-pagination
+            class="pager"
+            v-model:current-page="personActivityPage"
+            v-model:page-size="personActivityPageSize"
+            :total="personActivityTotal"
+            layout="total, prev, pager, next, sizes"
+            @current-change="loadPersonActivity"
+            @size-change="handlePersonActivitySizeChange"
+          />
+        </el-card>
         <el-card v-if="canViewRecords" shadow="never" class="table-card">
           <template #header><span>人员访问明细</span></template>
           <el-table :data="records" border stripe v-loading="loading">
@@ -457,18 +569,25 @@
         </el-card>
       </el-tab-pane>
     </el-tabs>
+
+    <el-dialog v-model="opsDialogVisible" :title="opsTitle" width="480px">
+      <el-table :data="opsDetail" size="small" border>
+        <el-table-column prop="label" label="操作" />
+        <el-table-column prop="count" label="次数" width="90" />
+      </el-table>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api, useUserStore } from '../stores/user'
 import { useUiConfigStore } from '../stores/uiConfig'
 import { downloadBlob } from '../utils/download'
 import Echart from '../components/Echart.vue'
 import { useTabVisit } from '../utils/visitTracker'
-import { eventPathLabel, pageDisplayName, toggleFilterValue } from '../utils/accessStats'
+import { buildHeatmapOption, eventPathLabel, pageDisplayName, toggleFilterValue } from '../utils/accessStats'
 
 const userStore = useUserStore()
 const ui = useUiConfigStore()
@@ -481,7 +600,7 @@ const canExport = computed(() =>
   userStore.hasPermission('access_stats.export') &&
   (activeTab.value === 'click' ? canViewClicks.value : canViewRecords.value)
 )
-useTabVisit(activeTab, { overview: '访问概览', person: '按人员查看', page: '按页面查看', click: '点击分析' })
+useTabVisit(activeTab, { overview: '访问概览', time: '时段分析', person: '按人员查看', page: '按页面查看', click: '点击分析' })
 
 const filters = reactive({
   dateRange: [],
@@ -500,6 +619,25 @@ const recordTotal = ref(0)
 const recordPage = ref(1)
 const recordPageSize = ref(20)
 const loading = ref(false)
+
+const activeVisits = ref([])
+const activeLoading = ref(false)
+let activeTimer = null
+
+const activityRows = ref([])
+const activityGranularity = ref('hour')
+const heatmapDimension = ref('page')
+const heatmapMetric = ref('visits')
+
+const personActivityRows = ref([])
+const personActivityTotal = ref(0)
+const personActivityPage = ref(1)
+const personActivityPageSize = ref(20)
+const personActivityLoading = ref(false)
+
+const opsDialogVisible = ref(false)
+const opsTitle = ref('')
+const opsDetail = ref([])
 
 const clickRows = ref([])
 const clickTotal = ref(0)
@@ -562,6 +700,13 @@ function quickRange(days) {
   const start = new Date()
   start.setDate(start.getDate() - days)
   setDateRange(start, end)
+  handleQuery()
+}
+
+function quickYesterday() {
+  const day = new Date()
+  day.setDate(day.getDate() - 1)
+  setDateRange(day, day)
   handleQuery()
 }
 
@@ -629,6 +774,51 @@ async function loadOptions() {
   }
 }
 
+async function loadActive() {
+  if (!userStore.hasPermission('access_stats.view')) return
+  activeLoading.value = true
+  try {
+    const res = await api.get('/visits/active')
+    activeVisits.value = res.data.items || []
+  } catch {
+    // 采集数据加载失败不阻塞页面
+  } finally {
+    activeLoading.value = false
+  }
+}
+
+async function loadActivity() {
+  try {
+    const res = await api.get('/visits/activity', {
+      params: { ...baseParams(), dimension: heatmapDimension.value }
+    })
+    activityRows.value = res.data.rows || []
+    activityGranularity.value = res.data.granularity || 'hour'
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '时间分布加载失败')
+  }
+}
+
+async function loadPersonActivity() {
+  if (!canViewRecords.value) return
+  personActivityLoading.value = true
+  try {
+    const res = await api.get('/visits/person-activity', {
+      params: {
+        ...baseParams(),
+        page: personActivityPage.value,
+        page_size: personActivityPageSize.value
+      }
+    })
+    personActivityRows.value = res.data.items || []
+    personActivityTotal.value = res.data.total || 0
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '人员活动加载失败')
+  } finally {
+    personActivityLoading.value = false
+  }
+}
+
 async function loadStats() {
   try {
     const res = await api.get('/visits/stats', { params: baseParams() })
@@ -686,6 +876,8 @@ async function loadAll() {
   const tasks = [loadStats()]
   if (canViewRecords.value) tasks.push(loadRecords())
   if (canViewClicks.value) tasks.push(loadClickStats())
+  if (activeTab.value === 'time') tasks.push(loadActivity())
+  if (activeTab.value === 'person' && canViewRecords.value) tasks.push(loadPersonActivity())
   await Promise.all(tasks)
   if (activeTab.value === 'click' && canViewClicks.value) {
     await loadClicks()
@@ -695,6 +887,7 @@ async function loadAll() {
 function handleQuery() {
   recordPage.value = 1
   clickPage.value = 1
+  personActivityPage.value = 1
   loadAll()
 }
 
@@ -732,7 +925,42 @@ function handleTabChange(name) {
   if (name === 'click' && canViewClicks.value) {
     loadClickStats()
     loadClicks()
+  } else if (name === 'time') {
+    loadActivity()
+  } else if (name === 'person' && canViewRecords.value) {
+    loadPersonActivity()
   }
+}
+
+function handlePersonActivitySizeChange() {
+  personActivityPage.value = 1
+  loadPersonActivity()
+}
+
+function showOps(row) {
+  opsTitle.value = `${pageDisplayName(row)} / ${row.tab_title || row.tab_key || '-'} / ${row.display_name || row.username}`
+  opsDetail.value = row.events || []
+  opsDialogVisible.value = true
+}
+
+function handleHeatmapClick(params) {
+  const data = params?.data
+  if (!data) return
+  if (heatmapDimension.value === 'user' && data.user_id) {
+    filters.user_id = filters.user_id === data.user_id ? null : data.user_id
+  } else if (data.page_key) {
+    const same = filters.page_key === data.page_key && (filters.tab_key || '') === (data.tab_key || '')
+    if (same) {
+      filters.page_key = ''
+      filters.tab_key = ''
+    } else {
+      filters.page_key = data.page_key
+      filters.tab_key = data.tab_key || ''
+    }
+  } else {
+    return
+  }
+  handleQuery()
 }
 
 function handleExport() {
@@ -835,6 +1063,12 @@ function clearFilter(kind) {
   }
   handleQuery()
 }
+
+const heatmapOption = computed(() => buildHeatmapOption(activityRows.value, {
+  dimension: heatmapDimension.value,
+  metric: heatmapMetric.value,
+  granularity: activityGranularity.value
+}))
 
 const topPagesOption = computed(() => {
   const list = (stats.value.top_pages || []).slice().reverse()
@@ -1026,10 +1260,21 @@ watch(() => filters.page_key, () => {
   }
 })
 
+watch(heatmapDimension, () => {
+  if (activeTab.value === 'time') loadActivity()
+})
+
 onMounted(() => {
   setDateRange(new Date(), new Date())
   loadOptions()
   loadAll()
+  loadActive()
+  activeTimer = setInterval(loadActive, 30000)
+})
+
+onUnmounted(() => {
+  if (activeTimer) clearInterval(activeTimer)
+  activeTimer = null
 })
 </script>
 
@@ -1066,6 +1311,19 @@ onMounted(() => {
 .pager {
   margin-top: 16px;
   justify-content: flex-end;
+}
+.heatmap-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ops-tag {
+  margin-right: 4px;
+}
+.empty-tip {
+  color: #909399;
+  font-size: 13px;
+  padding: 8px 0 0;
 }
 @media (max-width: 900px) {
   .stat-cards {

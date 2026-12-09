@@ -295,6 +295,9 @@ class TestPageVisits:
         pages = client.get("/api/visits/pages").json()
         assert {p["page_key"] for p in pages} == {"reports"}
 
+        activity = client.get("/api/visits/activity").json()
+        assert {r["page_key"] for r in activity["rows"]} == {"reports"}
+
         export = client.get("/api/visits/export")
         assert export.status_code == 200
         body = export.content.decode("utf-8-sig")
@@ -362,6 +365,83 @@ class TestPageVisits:
         export = client.get("/api/visits/clicks/export")
         assert export.status_code == 200
         assert "点击功能" in export.content.decode("utf-8-sig")
+
+    def test_active_activity_and_person_activity(self):
+        _as(_admin_user)
+        now = datetime.now()
+        yesterday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+        today = now.strftime("%Y-%m-%d")
+
+        old_id = _enter(page_key="employees", page_title="员工管理", tab_key="active", tab_title="在职员工").json()["id"]
+        client.post(f"/api/visits/{old_id}/leave")
+        db = SessionLocal()
+        try:
+            visit = db.query(PageVisit).filter(PageVisit.id == old_id).first()
+            visit.enter_at = now - timedelta(days=1, seconds=300)
+            visit.last_seen_at = visit.enter_at + timedelta(seconds=300)
+            visit.leave_at = visit.last_seen_at
+            visit.duration_seconds = 300
+            db.commit()
+        finally:
+            db.close()
+
+        active_id = _enter(page_key="reports", page_title="考勤报表", tab_key="daily", tab_title="日报表").json()["id"]
+
+        active = client.get("/api/visits/active").json()
+        assert active["total"] == 1
+        assert active["items"][0]["page_key"] == "reports"
+        assert active["items"][0]["duration_seconds"] >= 0
+
+        today_activity = client.get(
+            "/api/visits/activity", params={"start_time": today, "end_time": today}
+        ).json()
+        assert today_activity["granularity"] == "hour"
+        assert any(r["page_key"] == "reports" for r in today_activity["rows"])
+
+        yesterday_activity = client.get(
+            "/api/visits/activity",
+            params={"start_time": yesterday, "end_time": yesterday, "dimension": "page"},
+        ).json()
+        row = next(r for r in yesterday_activity["rows"] if r["page_key"] == "employees")
+        assert row["visits"] == 1
+        assert row["duration_seconds"] == 300
+
+        user_activity = client.get(
+            "/api/visits/activity",
+            params={"start_time": yesterday, "end_time": yesterday, "dimension": "user"},
+        ).json()
+        assert any(r.get("user_id") == 1 for r in user_activity["rows"])
+
+        client.post("/api/visits/clicks", json={"events": [{
+            "session_id": "s1",
+            "visit_id": active_id,
+            "page_key": "reports",
+            "page_title": "考勤报表",
+            "tab_key": "daily",
+            "tab_title": "日报表",
+            "event_key": "reports.export",
+            "event_label": "导出",
+            "event_type": "click",
+        }]})
+        person = client.get(
+            "/api/visits/person-activity", params={"start_time": today, "end_time": today}
+        ).json()
+        reports_row = next(i for i in person["items"] if i["page_key"] == "reports")
+        assert reports_row["visits"] == 1
+        assert reports_row["click_count"] == 1
+        assert reports_row["events"][0]["label"] == "导出"
+
+        _as(_user_records)
+        _enter(page_key="reports", page_title="考勤报表")
+        own = client.get(
+            "/api/visits/person-activity", params={"start_time": today, "end_time": today}
+        ).json()
+        assert own["total"] == 1
+        assert "events" not in own["items"][0]
+        assert "click_count" not in own["items"][0]
+
+        _as(_user_view_only)
+        assert client.get("/api/visits/person-activity").status_code == 403
 
     def test_click_ranking_keeps_page_path(self):
         _as(_admin_user)

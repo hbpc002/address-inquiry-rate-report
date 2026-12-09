@@ -7,7 +7,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.security import check_permission, get_current_user, require_permission
@@ -98,6 +98,19 @@ def _calc_duration(enter_at: Optional[datetime], last_seen_at: Optional[datetime
     if effective_end < enter_at:
         return 0
     return int((effective_end - enter_at).total_seconds())
+
+
+def _duration_expr(now: Optional[datetime] = None):
+    now = now or datetime.now()
+    live_end = func.least(
+        now,
+        func.coalesce(PageVisit.last_seen_at, PageVisit.enter_at) + IDLE_TIMEOUT,
+    )
+    live_seconds = func.greatest(0, func.extract("epoch", live_end - PageVisit.enter_at))
+    return case(
+        (PageVisit.leave_at.is_(None), live_seconds),
+        else_=func.coalesce(PageVisit.duration_seconds, 0),
+    )
 
 
 def _close_stale_visits(db: Session, now: Optional[datetime] = None) -> None:
@@ -458,6 +471,266 @@ def report_clicks(
         db.add_all(rows)
         db.commit()
     return {"inserted": len(rows)}
+
+
+@router.get("/active")
+def get_active_visits(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    _require_access_view(current_user)
+    now = datetime.now()
+    cutoff = now - IDLE_TIMEOUT
+    query = _apply_page_scope(
+        _apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user
+    )
+    rows = (
+        query.filter(PageVisit.leave_at.is_(None), PageVisit.last_seen_at >= cutoff)
+        .order_by(PageVisit.last_seen_at.desc())
+        .all()
+    )
+    items = [
+        {
+            "id": visit.id,
+            "user_id": visit.user_id,
+            "username": visit.username,
+            "display_name": visit.display_name,
+            "system_role": visit.system_role,
+            "page_key": visit.page_key,
+            "page_path": visit.page_path,
+            "page_title": visit.page_title,
+            "tab_key": visit.tab_key,
+            "tab_title": visit.tab_title,
+            "enter_at": _iso(visit.enter_at),
+            "last_seen_at": _iso(visit.last_seen_at),
+            "duration_seconds": _calc_duration(visit.enter_at, visit.last_seen_at, now),
+            "idle_seconds": max(
+                0, int((now - (visit.last_seen_at or now)).total_seconds())
+            ),
+        }
+        for visit in rows
+    ]
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/activity")
+def get_activity(
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    user_id: Optional[int] = None,
+    system_role: Optional[str] = None,
+    page_key: Optional[str] = None,
+    tab_key: Optional[str] = None,
+    keyword: Optional[str] = None,
+    dimension: str = Query("page"),
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    _require_access_view(current_user)
+    if dimension not in ("page", "user"):
+        raise HTTPException(status_code=400, detail="不支持的统计维度")
+
+    now = datetime.now()
+    start_at = _parse_dt(start_time)
+    end_at = _parse_dt(end_time, end_of_day=True)
+    if not start_at and not end_at:
+        today = now.date()
+        start_at = datetime.combine(today, dt_time.min)
+        end_at = datetime.combine(today, dt_time.max)
+    elif start_at and not end_at:
+        end_at = datetime.combine(start_at.date(), dt_time.max)
+    elif end_at and not start_at:
+        start_at = datetime.combine(end_at.date(), dt_time.min)
+    if end_at < start_at:
+        raise HTTPException(status_code=400, detail="时间范围不正确")
+    span_days = (end_at.date() - start_at.date()).days + 1
+    if span_days > 92:
+        raise HTTPException(status_code=400, detail="时间范围最多 92 天")
+
+    granularity = "hour" if span_days <= 1 else "day"
+    bucket_expr = func.date_trunc(granularity, PageVisit.enter_at)
+
+    base = _apply_page_scope(
+        _apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user
+    )
+    base = _apply_visit_filters(
+        base, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
+    )
+
+    if dimension == "page":
+        group_cols = [
+            PageVisit.page_key,
+            PageVisit.page_title,
+            PageVisit.tab_key,
+            PageVisit.tab_title,
+        ]
+    else:
+        group_cols = [
+            PageVisit.user_id,
+            PageVisit.username,
+            PageVisit.display_name,
+        ]
+
+    rows = (
+        base.with_entities(
+            bucket_expr.label("bucket"),
+            *group_cols,
+            func.count(PageVisit.id).label("visits"),
+            func.count(func.distinct(PageVisit.user_id)).label("unique_users"),
+            func.sum(_duration_expr(now)).label("duration_seconds"),
+        )
+        .group_by(bucket_expr, *group_cols)
+        .order_by(bucket_expr)
+        .limit(5000)
+        .all()
+    )
+
+    items = []
+    for row in rows:
+        bucket = row.bucket
+        if granularity == "hour":
+            label = bucket.strftime("%Y-%m-%d %H:00") if bucket else ""
+        else:
+            label = bucket.strftime("%Y-%m-%d") if bucket else ""
+        item = {
+            "bucket": label,
+            "visits": row.visits,
+            "unique_users": row.unique_users,
+            "duration_seconds": int(round(float(row.duration_seconds or 0))),
+        }
+        if dimension == "page":
+            item.update(
+                page_key=row.page_key,
+                page_title=row.page_title,
+                tab_key=row.tab_key,
+                tab_title=row.tab_title,
+            )
+        else:
+            item.update(
+                user_id=row.user_id,
+                username=row.username,
+                display_name=row.display_name,
+            )
+        items.append(item)
+    return {"granularity": granularity, "dimension": dimension, "rows": items}
+
+
+@router.get("/person-activity")
+def get_person_activity(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=MAX_PAGE_SIZE),
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    user_id: Optional[int] = None,
+    system_role: Optional[str] = None,
+    page_key: Optional[str] = None,
+    tab_key: Optional[str] = None,
+    keyword: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    _require_access(current_user, "view_records")
+    now = datetime.now()
+    start_at = _parse_dt(start_time)
+    end_at = _parse_dt(end_time, end_of_day=True)
+
+    base = _apply_page_scope(
+        _apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user
+    )
+    base = _apply_visit_filters(
+        base, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
+    )
+
+    day_col = func.date(PageVisit.enter_at)
+    duration_expr = _duration_expr(now)
+    group_cols = [
+        day_col,
+        PageVisit.user_id,
+        PageVisit.username,
+        PageVisit.display_name,
+        PageVisit.system_role,
+        PageVisit.page_key,
+        PageVisit.page_title,
+        PageVisit.tab_key,
+        PageVisit.tab_title,
+    ]
+    grouped = base.with_entities(
+        *group_cols,
+        func.count(PageVisit.id).label("visits"),
+        func.sum(duration_expr).label("total_duration"),
+        func.avg(duration_expr).label("avg_duration"),
+        func.min(PageVisit.enter_at).label("first_at"),
+        func.max(func.coalesce(PageVisit.leave_at, PageVisit.last_seen_at)).label("last_at"),
+    ).group_by(*group_cols)
+
+    total = db.query(func.count()).select_from(grouped.subquery()).scalar() or 0
+    rows = (
+        grouped.order_by(day_col.desc(), func.count(PageVisit.id).desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+
+    include_clicks = check_permission(current_user, "access_stats.view_clicks")
+    click_map: dict = {}
+    if include_clicks and rows:
+        days = sorted({row[0] for row in rows if row[0]})
+        users = {row.user_id for row in rows}
+        pages = {row.page_key for row in rows if row.page_key}
+        click_day = func.date(ClickEvent.event_time)
+        cq = _apply_page_scope(
+            _apply_scope(db.query(ClickEvent), ClickEvent, current_user), ClickEvent, current_user
+        )
+        cq = _apply_click_filters(
+            cq, start_at, end_at, user_id, system_role, page_key, tab_key, None, keyword
+        )
+        click_rows = (
+            cq.filter(click_day.in_(days), ClickEvent.user_id.in_(users), ClickEvent.page_key.in_(pages))
+            .with_entities(
+                click_day.label("day"),
+                ClickEvent.user_id,
+                ClickEvent.page_key,
+                ClickEvent.event_label,
+                ClickEvent.event_key,
+                func.count(ClickEvent.id).label("clicks"),
+            )
+            .group_by(click_day, ClickEvent.user_id, ClickEvent.page_key, ClickEvent.event_label, ClickEvent.event_key)
+            .all()
+        )
+        for click in click_rows:
+            key = (str(click.day), click.user_id, click.page_key)
+            click_map.setdefault(key, []).append(
+                {"label": click.event_label or click.event_key, "count": click.clicks}
+            )
+
+    items = []
+    for row in rows:
+        item = {
+            "day": str(row[0]),
+            "user_id": row.user_id,
+            "username": row.username,
+            "display_name": row.display_name,
+            "system_role": row.system_role,
+            "page_key": row.page_key,
+            "page_title": row.page_title,
+            "tab_key": row.tab_key,
+            "tab_title": row.tab_title,
+            "visits": row.visits,
+            "total_duration_seconds": int(round(float(row.total_duration or 0))),
+            "avg_duration_seconds": int(round(float(row.avg_duration or 0))),
+            "first_at": _iso(row.first_at),
+            "last_at": _iso(row.last_at),
+        }
+        if include_clicks:
+            events = sorted(
+                click_map.get((str(row[0]), row.user_id, row.page_key), []),
+                key=lambda e: -e["count"],
+            )
+            item["events"] = events
+            item["click_count"] = sum(e["count"] for e in events)
+        items.append(item)
+
+    return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/records")

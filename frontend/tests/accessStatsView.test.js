@@ -73,7 +73,9 @@ const stubs = {
   'el-alert': {
     props: ['title'],
     template: '<div class="el-alert">{{ title }}</div>'
-  }
+  },
+  'el-link': { template: '<a><slot /></a>' },
+  'el-dialog': slotStub
 }
 
 function mockGet() {
@@ -99,6 +101,32 @@ function mockGet() {
           daily_trend: []
         }
       })
+    }
+    if (url === '/visits/active') {
+      return Promise.resolve({
+        data: {
+          items: [{
+            id: 1,
+            user_id: 1,
+            username: 'admin',
+            display_name: '管理员',
+            system_role: 'admin',
+            page_key: 'Reports',
+            page_title: '考勤报表',
+            tab_title: '日报表',
+            enter_at: '2026-12-07T10:00:00',
+            duration_seconds: 60,
+            idle_seconds: 5
+          }],
+          total: 1
+        }
+      })
+    }
+    if (url === '/visits/activity') {
+      return Promise.resolve({ data: { granularity: 'hour', rows: [] } })
+    }
+    if (url === '/visits/person-activity') {
+      return Promise.resolve({ data: { items: [], total: 0 } })
     }
     if (url === '/visits/clicks/stats') return Promise.resolve({ data: {} })
     if (url === '/visits/clicks') return Promise.resolve({ data: { items: [], total: 0 } })
@@ -138,6 +166,8 @@ describe('AccessStats 权限细分显隐', () => {
     expect(urls).not.toContain('/visits/records')
     expect(urls).not.toContain('/visits/clicks/stats')
     expect(urls).toContain('/visits/stats')
+    expect(urls).toContain('/visits/active')
+    expect(wrapper.text()).toContain('实时在线（1）')
   })
 
   it('拥有明细与点击权限时显示对应内容和导出按钮', async () => {
@@ -152,6 +182,14 @@ describe('AccessStats 权限细分显隐', () => {
     expect(wrapper.text()).toContain('页面访问明细')
     expect(wrapper.find('[data-name="click"]').exists()).toBe(true)
     expect(wrapper.find('[data-track-key="access_stats.export"]').exists()).toBe(true)
+
+    wrapper.vm.handleTabChange('person')
+    await flushPromises()
+    expect(api.get.mock.calls.map(([url]) => url)).toContain('/visits/person-activity')
+
+    wrapper.vm.handleTabChange('time')
+    await flushPromises()
+    expect(api.get.mock.calls.map(([url]) => url)).toContain('/visits/activity')
   })
 
   it('再次点击同一柱形筛选会清除该条件并重新查询', async () => {

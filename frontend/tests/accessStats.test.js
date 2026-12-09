@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { eventPathLabel, pageDisplayName, toggleFilterValue } from '@/utils/accessStats'
+import { buildHeatmapOption, eventPathLabel, pageDisplayName, toggleFilterValue } from '@/utils/accessStats'
 
 describe('accessStats 展示辅助', () => {
   it('把历史英文页面名按路由映射为中文', () => {
@@ -37,5 +37,38 @@ describe('accessStats 展示辅助', () => {
     expect(toggleFilterValue(1, 1)).toBe('')
     expect(toggleFilterValue(null, undefined)).toBe('')
     expect(toggleFilterValue(null, '')).toBe('')
+  })
+})
+
+describe('accessStats 热力图', () => {
+  const rows = [
+    { bucket: '2026-12-07 10:00', page_key: 'Reports', page_title: '考勤报表', tab_key: 'daily', tab_title: '日报表', visits: 2, unique_users: 1, duration_seconds: 60 },
+    { bucket: '2026-12-07 11:00', page_key: 'Reports', page_title: '考勤报表', tab_key: 'daily', tab_title: '日报表', visits: 3, unique_users: 2, duration_seconds: 120 },
+    { bucket: '2026-12-07 10:00', page_key: 'Employees', page_title: '员工管理', tab_key: 'active', tab_title: '在职员工', visits: 1, unique_users: 1, duration_seconds: 30 }
+  ]
+
+  it('按页面聚合访问次数，Y 轴按总量排序', () => {
+    const option = buildHeatmapOption(rows, { dimension: 'page', metric: 'visits', granularity: 'hour' })
+    expect(option.xAxis.data).toEqual(['12-07 10:00', '12-07 11:00'])
+    expect(option.yAxis.data[0]).toBe('考勤报表 / 日报表')
+    expect(option.series[0].data.some(item => item.value[2] === 3)).toBe(true)
+    expect(option.visualMap.max).toBe(3)
+  })
+
+  it('按人员维度聚合停留时长', () => {
+    const userRows = [
+      { bucket: '2026-12-07', user_id: 1, username: 'admin', display_name: '管理员', visits: 2, unique_users: 1, duration_seconds: 90 },
+      { bucket: '2026-12-07', user_id: 2, username: 'leader', display_name: '组长', visits: 1, unique_users: 1, duration_seconds: 30 }
+    ]
+    const option = buildHeatmapOption(userRows, { dimension: 'user', metric: 'duration', granularity: 'day' })
+    expect(option.xAxis.data).toEqual(['12-07'])
+    expect(option.yAxis.data).toEqual(['管理员', '组长'])
+    expect(option.series[0].data[0].value[2]).toBe(90)
+  })
+
+  it('空数据也能生成可渲染配置', () => {
+    const option = buildHeatmapOption([], {})
+    expect(option.series[0].data).toEqual([])
+    expect(option.visualMap.max).toBe(1)
   })
 })
