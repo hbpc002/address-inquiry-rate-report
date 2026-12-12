@@ -83,7 +83,7 @@
         <el-icon class="el-icon--upload"><upload-filled /></el-icon>
         <div class="el-upload__text">拖拽“大模型质检台导出”文件到此处，或<em>点击选择</em></div>
         <template #tip>
-          <div class="el-upload__tip">支持 XLSX/CSV；按录音日期覆盖同日数据，按接触记录号去重</div>
+          <div class="el-upload__tip">支持 XLSX/CSV；按录音日期覆盖同日数据，按接触记录号去重，若本次条数少于已有数据会二次确认</div>
         </template>
       </el-upload>
       <div v-if="uploadResults.length" style="margin-top: 12px">
@@ -196,6 +196,21 @@ function handleFileRemove(file, files) {
   fileList.value = files.map(f => ({ name: f.name, raw: f.raw }))
 }
 
+async function uploadFile(f, force = false) {
+  const formData = new FormData()
+  formData.append('file', f.raw)
+  if (force) formData.append('force', 'true')
+  return api.post('/marketing-openings/import', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  })
+}
+
+function overwriteConflictText(conflicts) {
+  return conflicts
+    .map(c => `${c.date}：已有 ${c.existing} 条 → 本次 ${c.incoming} 条`)
+    .join('\n')
+}
+
 async function handleUpload() {
   if (!fileList.value.length) {
     ElMessage.warning('请选择文件')
@@ -207,11 +222,25 @@ async function handleUpload() {
   let failCount = 0
   for (const f of fileList.value) {
     try {
-      const formData = new FormData()
-      formData.append('file', f.raw)
-      const res = await api.post('/marketing-openings/import', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      })
+      let res
+      try {
+        res = await uploadFile(f)
+      } catch (e) {
+        const detail = e.response?.data?.detail
+        if (e.response?.status !== 409 || !detail?.conflicts) throw e
+        try {
+          await ElMessageBox.confirm(
+            `以下日期的已有数据多于本次文件，继续导入会覆盖旧数据：\n${overwriteConflictText(detail.conflicts)}\n\n确定强制导入吗？`,
+            '数据可能不全',
+            { type: 'warning', confirmButtonText: '强制导入', cancelButtonText: '取消' }
+          )
+        } catch {
+          uploadResults.value.push({ file: f.name, success: false, error: '已取消导入（未覆盖旧数据）' })
+          failCount++
+          continue
+        }
+        res = await uploadFile(f, true)
+      }
       uploadResults.value.push({
         file: f.name,
         success: true,
@@ -221,7 +250,7 @@ async function handleUpload() {
       })
       successCount++
     } catch (e) {
-      uploadResults.value.push({ file: f.name, success: false, error: e.response?.data?.detail || '导入失败' })
+      uploadResults.value.push({ file: f.name, success: false, error: e.response?.data?.detail?.message || e.response?.data?.detail || '导入失败' })
       failCount++
     }
   }

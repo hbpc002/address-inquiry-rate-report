@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
 import pandas as pd
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -1597,9 +1597,21 @@ def _compute_overall(
     }
 
 
+def _overwrite_conflicts(existing_counts: Dict[Any, int], incoming_counts: Dict[Any, int]) -> List[Dict[str, Any]]:
+    conflicts = []
+    for key in sorted(incoming_counts):
+        existing = int(existing_counts.get(key, 0) or 0)
+        incoming = int(incoming_counts.get(key, 0) or 0)
+        if existing > incoming:
+            label = key.isoformat() if hasattr(key, "isoformat") else str(key)
+            conflicts.append({"date": label, "existing": existing, "incoming": incoming})
+    return conflicts
+
+
 @router.post("/details/import", response_model=dict)
 def import_details(
     file: UploadFile = File(...),
+    force: bool = Form(False),
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
@@ -1678,6 +1690,29 @@ def import_details(
     if not records:
         raise HTTPException(status_code=400, detail="未解析到有效数据")
 
+    incoming_counts: Dict[Any, int] = {}
+    for record in records:
+        incoming_counts[record["finish_date"]] = incoming_counts.get(record["finish_date"], 0) + 1
+    existing_counts = dict(
+        db.query(MarketingDetail.finish_date, func.count(MarketingDetail.id))
+        .filter(
+            MarketingDetail.finish_date.in_(sorted(dates)),
+            _source_condition(source),
+        )
+        .group_by(MarketingDetail.finish_date)
+        .all()
+    )
+    conflicts = _overwrite_conflicts(existing_counts, incoming_counts)
+    if conflicts and not force:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "import_overwrite_confirm",
+                "message": "本次文件条数少于同日已有数据，继续导入会覆盖旧数据，请确认后重试",
+                "conflicts": conflicts,
+            },
+        )
+
     db.query(MarketingDetail).filter(
         MarketingDetail.finish_date.in_(sorted(dates)),
         _source_condition(source),
@@ -1690,7 +1725,7 @@ def import_details(
         "import_marketing_details",
         "marketing",
         None,
-        {"batch": batch, "count": len(records), "dates": [d.isoformat() for d in sorted(dates)], "source": source},
+        {"batch": batch, "count": len(records), "dates": [d.isoformat() for d in sorted(dates)], "source": source, "force": bool(force)},
     )
     return {
         "count": len(records),

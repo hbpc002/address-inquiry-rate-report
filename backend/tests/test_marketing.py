@@ -175,9 +175,9 @@ def _seed_broadband_order(order_no, emp_no="KF001", finish_date=None,
         db.close()
 
 
-def _upload(headers, rows, pre_rows=None, filename="marketing.xlsx"):
+def _upload(headers, rows, pre_rows=None, filename="marketing.xlsx", force=False):
     data = {"file": (filename, _make_xlsx(headers, rows, pre_rows), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
-    return client.post("/api/marketing/details/import", files=data)
+    return client.post("/api/marketing/details/import", files=data, data={"force": "true" if force else "false"})
 
 
 def _set_overall_rules(rules):
@@ -265,6 +265,59 @@ class TestMarketingImport:
         assert len(fwgd_items) == 1
         assert fwgd_items[0]["trade_id"] == "W2"
         assert fwgd_items[0]["tenant"] == "广西"
+
+    def test_import_smaller_same_date_requires_force(self):
+        full = [
+            _en_row(trade="T1", product_id="P1"),
+            _en_row(trade="T2", product_id="P2"),
+            _en_row(trade="T3", product_id="P3"),
+        ]
+        assert _upload(EN_HEADERS, full).status_code == 200
+
+        partial = _upload(EN_HEADERS, [_en_row(trade="T9", product_id="P9")])
+        assert partial.status_code == 409, partial.text
+        detail = partial.json()["detail"]
+        assert detail["code"] == "import_overwrite_confirm"
+        assert detail["conflicts"] == [{"date": "2026-10-01", "existing": 3, "incoming": 1}]
+
+        details = client.get("/api/marketing/details", params={"start_date": "2026-10-01", "end_date": "2026-10-01"}).json()
+        assert details["total"] == 3
+        assert {item["trade_id"] for item in details["items"]} == {"T1", "T2", "T3"}
+
+        forced = _upload(EN_HEADERS, [_en_row(trade="T9", product_id="P9")], force=True)
+        assert forced.status_code == 200, forced.text
+        details = client.get("/api/marketing/details", params={"start_date": "2026-10-01", "end_date": "2026-10-01"}).json()
+        assert details["total"] == 1
+        assert details["items"][0]["trade_id"] == "T9"
+
+    def test_import_same_or_larger_same_date_does_not_require_force(self):
+        assert _upload(EN_HEADERS, [_en_row(trade="T1", product_id="P1")]).status_code == 200
+        same = _upload(EN_HEADERS, [_en_row(trade="T2", product_id="P2")])
+        assert same.status_code == 200, same.text
+        larger = _upload(
+            EN_HEADERS,
+            [_en_row(trade="T3", product_id="P3"), _en_row(trade="T4", product_id="P4")],
+        )
+        assert larger.status_code == 200, larger.text
+
+    def test_import_overwrite_guard_is_per_source(self):
+        assert _upload(EN_HEADERS, [_en_row(trade="T1", product_id="P1")]).status_code == 200
+        fwgd = _upload(
+            FWGD_HEADERS,
+            [_fwgd_row(trade="W1", product_id="WP1"), _fwgd_row(trade="W2", product_id="WP2")],
+        )
+        assert fwgd.status_code == 200, fwgd.text
+
+        fwgd_partial = _upload(FWGD_HEADERS, [_fwgd_row(trade="W9", product_id="WP9")])
+        assert fwgd_partial.status_code == 409, fwgd_partial.text
+        assert fwgd_partial.json()["detail"]["conflicts"] == [
+            {"date": "2026-10-03", "existing": 2, "incoming": 1}
+        ]
+
+        xszb = client.get("/api/marketing/details", params={"start_date": "2026-10-01", "end_date": "2026-10-01"}).json()
+        assert xszb["total"] == 1
+        fwgd_rows = client.get("/api/marketing/details", params={"start_date": "2026-10-03", "end_date": "2026-10-03"}).json()
+        assert fwgd_rows["total"] == 2
 
 
 class TestMarketingReport:

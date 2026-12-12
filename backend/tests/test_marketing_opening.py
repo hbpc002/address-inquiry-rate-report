@@ -162,7 +162,7 @@ def _make_file(rows, csv=False):
     return buf
 
 
-def _upload(rows, csv=False):
+def _upload(rows, csv=False, force=False):
     data = {
         "file": (
             "openings.csv" if csv else "openings.xlsx",
@@ -170,7 +170,11 @@ def _upload(rows, csv=False):
             "text/csv" if csv else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
     }
-    return client.post("/api/marketing-openings/import", files=data)
+    return client.post(
+        "/api/marketing-openings/import",
+        files=data,
+        data={"force": "true" if force else "false"},
+    )
 
 
 def _employee(report, emp_no):
@@ -303,6 +307,26 @@ class TestMarketingOpening:
         details = client.get("/api/marketing-openings").json()
         assert details["total"] == 1
         assert details["items"][0]["contact_id"] == "C2"
+
+    def test_smaller_same_date_import_requires_force(self):
+        first = _upload([_row("G1", aa=True), _row("G2", aa=True), _row("G3", aa=True)])
+        assert first.status_code == 200, first.text
+
+        partial = _upload([_row("G9", aa=True)])
+        assert partial.status_code == 409, partial.text
+        detail = partial.json()["detail"]
+        assert detail["code"] == "import_overwrite_confirm"
+        assert detail["conflicts"] == [{"date": "2026-11-02", "existing": 3, "incoming": 1}]
+
+        details = client.get("/api/marketing-openings").json()
+        assert details["total"] == 3
+        assert {item["contact_id"] for item in details["items"]} == {"G1", "G2", "G3"}
+
+        forced = _upload([_row("G9", aa=True)], force=True)
+        assert forced.status_code == 200, forced.text
+        details = client.get("/api/marketing-openings").json()
+        assert details["total"] == 1
+        assert details["items"][0]["contact_id"] == "G9"
 
     def test_csv_import_and_raw_export(self):
         resp = _upload([_row("CSV1", aa=True, active_terminal=True, opened_terminal=True)], csv=True)
