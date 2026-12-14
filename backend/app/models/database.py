@@ -225,6 +225,12 @@ def _migrate_db():
                 ('organization', 'VARCHAR(500)'),
                 ('tenant', 'VARCHAR(100)'),
                 ('work_order_id', 'VARCHAR(100)'),
+                ('contact_id', 'VARCHAR(100)'),
+                ('product_fee', 'VARCHAR(50)'),
+                ('start_date', 'TIMESTAMP'),
+                ('product_name_b', 'VARCHAR(200)'),
+                ('product_id_b', 'VARCHAR(50)'),
+                ('product_fee_b', 'VARCHAR(50)'),
             ]
             for col_name, col_def in marketing_migrations:
                 if col_name not in marketing_cols:
@@ -237,6 +243,7 @@ def _migrate_db():
                 ('ix_marketing_details_organization', 'organization'),
                 ('ix_marketing_details_tenant', 'tenant'),
                 ('ix_marketing_details_work_order_id', 'work_order_id'),
+                ('ix_marketing_details_contact_id', 'contact_id'),
             ):
                 try:
                     db.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON marketing_details ({col_name})"))

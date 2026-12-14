@@ -122,12 +122,18 @@ FIELD_ALIASES = {
     "area_name": ("AREA_NAME", "地市名称_cbss", "地市名称"),
     "net_type": ("NET_TYPE", "网别"),
     "trade_id": ("TRADE_ID", "CBSS订单号"),
+    "contact_id": ("CONTACT_ID", "CONTACTID", "CONTACT ID", "接触记录id", "接触记录ID", "接触记录号", "接触ID"),
     "finish_date": ("FINISH_DATE", "CBSS订单竣工时间"),
     "service_type": ("SERVICE_TYPE", "重点业务分类"),
     "package_type": ("PACKAGE_TYPE", "叠加包分类"),
     "valid_type": ("VALID_TYPE", "叠加包有效期"),
     "product_id": ("PRODUCT_ID", "产品ID"),
     "product_name": ("PRODUCT_NAME", "产品名称"),
+    "product_fee": ("PRODUCT_FEE", "套餐月费"),
+    "start_date": ("START_DATE", "CBSS产品生效时间"),
+    "product_name_b": ("PRODUCT_NAME_B", "变更前产品名称"),
+    "product_id_b": ("PRODUCT_ID_B", "变更前产品ID"),
+    "product_fee_b": ("PRODUCT_FEE_B", "变更前产品月费"),
     "lh_qh": ("LH_QH", "来话去话", "呼入方向"),
     "is_zero": ("IS_ZERO", "0元/非0元"),
 }
@@ -208,6 +214,21 @@ def _parse_finish_date(value: Any) -> Optional[date]:
     if pd.isna(parsed):
         return None
     return parsed.date()
+
+
+def _parse_datetime(value: Any) -> Optional[datetime]:
+    text = _text(value)
+    if not text:
+        return None
+    for fmt in ("%Y%m%d%H%M%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%Y/%m/%d %H:%M:%S", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(text[:len(datetime.now().strftime(fmt))], fmt)
+        except Exception:
+            pass
+    parsed = pd.to_datetime(text, errors="coerce")
+    if pd.isna(parsed):
+        return None
+    return parsed.to_pydatetime()
 
 
 def _read_excel(content: bytes):
@@ -1660,12 +1681,18 @@ def import_details(
                 "area_name": _cell(values, mapping, "area_name"),
                 "net_type": _cell(values, mapping, "net_type"),
                 "trade_id": _cell(values, mapping, "trade_id"),
+                "contact_id": _cell(values, mapping, "contact_id"),
                 "finish_date": finish_date,
                 "service_type": _cell(values, mapping, "service_type"),
                 "package_type": _cell(values, mapping, "package_type"),
                 "valid_type": _cell(values, mapping, "valid_type"),
                 "product_id": product_id,
                 "product_name": product_name,
+                "product_fee": _cell(values, mapping, "product_fee"),
+                "start_date": _parse_datetime(values[mapping["start_date"]] if "start_date" in mapping else None),
+                "product_name_b": _cell(values, mapping, "product_name_b"),
+                "product_id_b": _cell(values, mapping, "product_id_b"),
+                "product_fee_b": _cell(values, mapping, "product_fee_b"),
                 "lh_qh": _cell(values, mapping, "lh_qh"),
                 "is_zero": _cell(values, mapping, "is_zero"),
                 "import_batch": batch,
@@ -1844,12 +1871,18 @@ def _detail_serialize(
         "area_name": detail.area_name,
         "net_type": detail.net_type,
         "trade_id": detail.trade_id,
+        "contact_id": detail.contact_id,
         "finish_date": detail.finish_date.isoformat() if detail.finish_date else None,
         "service_type": detail.service_type,
         "package_type": detail.package_type,
         "valid_type": detail.valid_type,
         "product_id": detail.product_id,
         "product_name": detail.product_name,
+        "product_fee": detail.product_fee,
+        "start_date": detail.start_date.strftime("%Y-%m-%d %H:%M:%S") if detail.start_date else None,
+        "product_name_b": detail.product_name_b,
+        "product_id_b": detail.product_id_b,
+        "product_fee_b": detail.product_fee_b,
         "lh_qh": detail.lh_qh,
         "is_zero": detail.is_zero,
         "import_batch": detail.import_batch,
@@ -1992,16 +2025,19 @@ def export_details(
     writer = csv.writer(output)
     writer.writerow([
         "竣工日期", "数据来源", "客服工号", "姓名", "部门组", "部门", "班组", "行分类",
-        "组织机构", "建单租户", "工单流水号", "CBSS订单号", "重点业务", "叠加包分类",
-        "叠加包有效期", "产品ID", "产品名称", "来话/去话", "受理渠道", "地市", "网别", "批次",
+        "组织机构", "建单租户", "工单流水号", "CBSS订单号", "接触ID", "重点业务", "叠加包分类",
+        "叠加包有效期", "产品ID", "产品名称", "套餐月费", "产品生效时间", "变更前产品ID",
+        "变更前产品名称", "变更前产品月费", "来话/去话", "受理渠道", "地市", "网别", "批次",
     ])
     for item in rows:
         writer.writerow([
             item["finish_date"] or "", item["source"], item["kf_id"] or "", item["name"] or "",
             item["dept_group"], item["dept"] or "", item["team"] or "", item["group_name"],
             item["org_name"] or "", item["tenant"] or "", item["work_order_id"] or "",
-            item["trade_id"] or "", item["service_type"] or "", item["package_type"] or "",
-            item["valid_type"] or "", item["product_id"] or "", item["product_name"] or "",
+            item["trade_id"] or "", item["contact_id"] or "", item["service_type"] or "",
+            item["package_type"] or "", item["valid_type"] or "", item["product_id"] or "",
+            item["product_name"] or "", item["product_fee"] or "", item["start_date"] or "",
+            item["product_id_b"] or "", item["product_name_b"] or "", item["product_fee_b"] or "",
             item["lh_qh"] or "", item["channel"] or "", item["area_name"] or "",
             item["net_type"] or "", item["import_batch"] or "",
         ])

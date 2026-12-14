@@ -68,10 +68,16 @@
         <el-table-column prop="tenant" label="建单租户" width="110" show-overflow-tooltip />
         <el-table-column prop="work_order_id" label="工单流水号" width="160" show-overflow-tooltip />
         <el-table-column prop="trade_id" label="CBSS订单号" width="150" />
+        <el-table-column prop="contact_id" label="接触ID" width="200" show-overflow-tooltip />
         <el-table-column prop="service_type" label="重点业务" width="90" />
         <el-table-column prop="valid_type" label="叠加包有效期" width="105" />
         <el-table-column prop="product_id" label="产品ID" width="100" />
         <el-table-column prop="product_name" label="产品名称" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="product_fee" label="套餐月费" width="100" />
+        <el-table-column prop="start_date" label="产品生效时间" width="160" />
+        <el-table-column prop="product_id_b" label="变更前产品ID" width="110" />
+        <el-table-column prop="product_name_b" label="变更前产品名称" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="product_fee_b" label="变更前产品月费" width="120" />
         <el-table-column prop="lh_qh" label="来话/去话" width="90" />
         <el-table-column prop="channel" label="受理渠道" width="95" />
         <el-table-column prop="area_name" label="地市" width="80" />

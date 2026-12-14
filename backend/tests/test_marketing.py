@@ -41,12 +41,16 @@ EN_HEADERS = [
     "KF_ID", "RESERVE6", "DATA_TYPE", "POS_SEQUENCE", "DEVELOP_DEPART_NAME",
     "CHANNEL", "AREA_NAME", "TRADE_ID", "FINISH_DATE", "SERVICE_TYPE",
     "PACKAGE_TYPE", "VALID_TYPE", "PRODUCT_ID", "PRODUCT_NAME", "LH_QH",
+    "CONTACT_ID", "PRODUCT_FEE", "START_DATE", "PRODUCT_NAME_B", "PRODUCT_ID_B",
+    "PRODUCT_FEE_B",
 ]
 
 CN_HEADERS = [
     "客服id", "预留字段6", "重点业务分类", "叠加包分类", "叠加包有效期",
     "CBSS订单竣工时间", "产品ID", "产品名称", "来话去话", "CBSS订单号",
     "受理渠道", "人员岗位性质", "发展渠道",
+    "接触记录id", "套餐月费", "CBSS产品生效时间", "变更前产品名称",
+    "变更前产品ID", "变更前产品月费",
 ]
 
 FWGD_HEADERS = [
@@ -129,17 +133,23 @@ def _make_xlsx(headers, rows, pre_rows=None):
 def _en_row(kf="KF001", org="广西分公司>>省中心>>客户服务营销中心>>热线运营组",
             service="叠加包", valid="月包", finish="20261001120000", product_id="P1",
             product_name="测试产品", lh="来话", trade="T1", channel="热线人工",
-            data_type="xszb", pos="一线坐席-10010", depart="10010", area="南宁"):
+            data_type="xszb", pos="一线坐席-10010", depart="10010", area="南宁",
+            contact="C1", product_fee="18.00", start="20261001000000",
+            product_name_b="旧测试产品", product_id_b="OP1", product_fee_b="9.00"):
     return [kf, org, data_type, pos, depart, channel, area, trade, finish,
-            service, "流量", valid, product_id, product_name, lh]
+            service, "流量", valid, product_id, product_name, lh,
+            contact, product_fee, start, product_name_b, product_id_b, product_fee_b]
 
 
 def _cn_row(kf="KF001", org="广西分公司>>省中心>>客户服务营销中心>>热线运营组",
             service="叠加包", valid="月包", finish="20261002120000", product_id="P1",
             product_name="测试产品", lh="来话", trade="T1", channel="热线人工",
-            pos="一线坐席-10010", depart="10010"):
+            pos="一线坐席-10010", depart="10010",
+            contact="C1", product_fee="18.00", start="20261002000000",
+            product_name_b="旧测试产品", product_id_b="OP1", product_fee_b="9.00"):
     return [kf, org, service, "流量", valid, finish, product_id, product_name,
-            lh, trade, channel, pos, depart]
+            lh, trade, channel, pos, depart,
+            contact, product_fee, start, product_name_b, product_id_b, product_fee_b]
 
 
 def _fwgd_row(kf="KF001", tenant="广西", work_order_id="WO1", trade="W1",
@@ -234,6 +244,33 @@ class TestMarketingImport:
         details = client.get("/api/marketing/details", params={"start_date": "2026-10-02", "end_date": "2026-10-02"}).json()
         assert details["total"] == 1
         assert details["items"][0]["product_id"] == "NEW"
+
+    def test_import_contact_id_and_new_old_package_fields(self):
+        resp = _upload(EN_HEADERS, [_en_row(
+            trade="TC1", product_id="P1", contact="C100", product_fee="18.00",
+            start="20261001120000", product_name_b="旧套餐", product_id_b="OP9",
+            product_fee_b="9.90",
+        )])
+        assert resp.status_code == 200, resp.text
+        details = client.get("/api/marketing/details", params={
+            "start_date": "2026-10-01", "end_date": "2026-10-01",
+        }).json()
+        item = details["items"][0]
+        assert item["contact_id"] == "C100"
+        assert item["product_fee"] == "18.00"
+        assert item["start_date"] == "2026-10-01 12:00:00"
+        assert item["product_name_b"] == "旧套餐"
+        assert item["product_id_b"] == "OP9"
+        assert item["product_fee_b"] == "9.90"
+
+    def test_import_chinese_contact_id_header(self):
+        resp = _upload(CN_HEADERS, [_cn_row(contact="CN-C200", finish="20261002120000")])
+        assert resp.status_code == 200, resp.text
+        details = client.get("/api/marketing/details", params={
+            "start_date": "2026-10-02", "end_date": "2026-10-02",
+        }).json()
+        assert details["items"][0]["contact_id"] == "CN-C200"
+        assert details["items"][0]["start_date"] == "2026-10-02 00:00:00"
 
     def test_import_detects_header_after_title_rows(self):
         resp = _upload(CN_HEADERS, [_cn_row()], pre_rows=[["营销明细"], ["导出时间", "2026-10-20"]])

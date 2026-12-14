@@ -1364,6 +1364,8 @@ def get_default_permissions(role_name):
 - 兼容新版英文表头和旧版中文表头，自动识别标题行后的表头。
 - 线上直办关键字段：`KF_ID`、`RESERVE6`/`组织机构`、`FINISH_DATE`、`SERVICE_TYPE`、`VALID_TYPE`、`PRODUCT_ID`、`PRODUCT_NAME`、`LH_QH`。
 - 营销工单关键字段：`工单受理工号`、`建单租户`、`工单流水号`、`CBSS订单竣工时间`、`重点业务分类`、`叠加包有效期`、`产品ID`、`产品名称`、`呼入方向`。
+- 接触ID：`CONTACT_ID`（中文表为 `接触记录id`），导入后可在明细和导出中查看。
+- 新旧套餐字段：新套餐 `PRODUCT_NAME`/`PRODUCT_ID`/`PRODUCT_FEE`/`START_DATE`，变更前套餐 `PRODUCT_NAME_B`/`PRODUCT_ID_B`/`PRODUCT_FEE_B`（中文表头分别为 `套餐月费`、`CBSS产品生效时间`、`变更前产品名称`、`变更前产品ID`、`变更前产品月费`）。
 - `KF_ID`/`工单受理工号` 对应员工工号 `emp_no`；匹配不到时保留工号，姓名/班组留空。
 - 按“竣工日期 + 数据来源”覆盖同日数据，导入营销工单不会删除同日线上直办数据；文件内按 `trade_id + product_id + product_name + service_type + valid_type` 去重。
 - 覆盖保护：若任一日已有数据条数多于本次文件条数，接口返回 `409`（`code=import_overwrite_confirm`，附带逐日 `existing`/`incoming`）且不删除任何数据；前端二次确认后会带 `force=true` 重新提交才执行覆盖。
