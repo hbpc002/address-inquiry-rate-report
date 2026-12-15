@@ -6,6 +6,8 @@ const { allowed } = vi.hoisted(() => ({ allowed: new Set() }))
 vi.mock('../src/stores/user', () => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
   useUserStore: () => ({
+    isSystem: allowed.has('__admin__'),
+    user: { role: allowed.has('__admin__') ? 'admin' : 'user' },
     hasPermission: (key) => allowed.has(key)
   })
 }))
@@ -206,7 +208,8 @@ describe('AccessStats 权限细分显隐', () => {
     expect(wrapper.text()).toContain('实时在线（1）')
   })
 
-  it('拥有明细与点击权限时显示对应内容和导出按钮', async () => {
+  it('管理员拥有明细与点击权限时显示访问记录，且页面无操作按钮', async () => {
+    allowed.add('__admin__')
     allowed.add('access_stats.view')
     allowed.add('access_stats.view_records')
     allowed.add('access_stats.view_clicks')
@@ -217,7 +220,10 @@ describe('AccessStats 权限细分显隐', () => {
     expect(wrapper.text()).toContain('人员访问明细')
     expect(wrapper.text()).toContain('页面访问明细')
     expect(wrapper.find('[data-name="click"]').exists()).toBe(true)
-    expect(wrapper.find('[data-track-key="access_stats.export"]').exists()).toBe(true)
+    expect(wrapper.find('[data-track-key="access_stats.export"]').exists()).toBe(false)
+    expect(wrapper.find('[data-track-key="access_stats.query"]').exists()).toBe(false)
+    expect(wrapper.find('[data-track-key="access_stats.reset"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('访问统计')
 
     wrapper.vm.handleTabChange('person')
     await flushPromises()
@@ -268,6 +274,31 @@ describe('AccessStats 权限细分显隐', () => {
     expect(
       wrapper.findAllComponents({ name: 'Echart' }).some(c => c.props('trackKey') === 'access_stats.top_pages_pie')
     ).toBe(true)
+  })
+
+  it('非管理员即使拥有明细权限也不显示访问记录', async () => {
+    allowed.add('access_stats.view')
+    allowed.add('access_stats.view_records')
+    const wrapper = await mountStats()
+
+    expect(wrapper.text()).not.toContain('访问记录')
+    expect(wrapper.text()).toContain('近日人员访问情况')
+  })
+
+  it('快捷日期按钮保留并可触发对应范围查询', async () => {
+    allowed.add('access_stats.view')
+    const wrapper = await mountStats()
+
+    expect(wrapper.text()).toContain('今天')
+    expect(wrapper.text()).toContain('近90天')
+    expect(wrapper.text()).toContain('本月')
+
+    wrapper.vm.quickMonth()
+    await flushPromises()
+
+    const statsCalls = api.get.mock.calls.filter(([url]) => url === '/visits/stats')
+    const params = statsCalls.at(-1)[1].params
+    expect(params.start_time.endsWith('-01 00:00:00')).toBe(true)
   })
 
   it('具备点击权限时展示点击分布环形图并支持切换维度', async () => {

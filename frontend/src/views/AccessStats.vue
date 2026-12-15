@@ -1,86 +1,18 @@
 <template>
   <div class="access-stats">
-    <div class="page-head">
-      <div class="page-title">
-        <span class="page-title-icon"><el-icon><DataAnalysis /></el-icon></span>
-        <span>{{ ui.labels.access_stats || '访问统计' }}</span>
+    <div class="stats-tabs-wrap">
+      <div class="quick-date-bar">
+      <el-button-group>
+        <el-button size="small" @click="quickRange(0)">今天</el-button>
+        <el-button size="small" @click="quickYesterday">昨天</el-button>
+        <el-button size="small" @click="quickRange(7)">近7天</el-button>
+        <el-button size="small" @click="quickRange(30)">近30天</el-button>
+        <el-button size="small" @click="quickRange(90)">近90天</el-button>
+        <el-button size="small" @click="quickMonth">本月</el-button>
+        </el-button-group>
       </div>
-      <div class="head-actions">
-        <el-button v-if="canExport" type="success" data-track-key="access_stats.export" data-track-label="导出" @click="handleExport">导出</el-button>
-        <el-button type="primary" data-track-key="access_stats.query" data-track-label="查询" @click="handleQuery">查询</el-button>
-        <el-button data-track-key="access_stats.reset" data-track-label="重置" @click="handleReset">重置</el-button>
-      </div>
-    </div>
-
-    <el-card shadow="never" class="filter-card">
-      <el-form :inline="true" class="filter-form">
-        <el-form-item label="时间">
-          <el-date-picker
-            v-model="filters.dateRange"
-            type="daterange"
-            value-format="YYYY-MM-DD"
-            range-separator="至"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-            :clearable="true"
-            style="width: 260px"
-          />
-        </el-form-item>
-        <el-form-item label="人员">
-          <el-select v-model="filters.user_id" filterable clearable placeholder="全部人员" style="width: 150px">
-            <el-option
-              v-for="u in userOptions"
-              :key="u.id"
-              :label="u.display_name ? `${u.display_name} (${u.username})` : u.username"
-              :value="u.id"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="角色">
-          <el-select v-model="filters.system_role" clearable placeholder="全部角色" style="width: 140px">
-            <el-option v-for="r in roleOptions" :key="r" :label="r" :value="r" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="页面">
-          <el-select v-model="filters.page_key" clearable placeholder="全部页面" style="width: 170px" @change="handlePageChange">
-            <el-option
-              v-for="p in pageOptions"
-              :key="p.page_key"
-              :label="pageDisplayName(p)"
-              :value="p.page_key"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="Tab">
-          <el-select v-model="filters.tab_key" clearable placeholder="全部Tab" style="width: 150px">
-            <el-option v-for="t in tabOptions" :key="t.tab_key" :label="t.tab_title || t.tab_key" :value="t.tab_key" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="关键词">
-          <el-input v-model="filters.keyword" clearable placeholder="姓名/页面/功能" style="width: 150px" />
-        </el-form-item>
-        <el-form-item>
-          <el-button-group>
-            <el-button size="small" @click="quickRange(0)">今天</el-button>
-            <el-button size="small" @click="quickYesterday">昨天</el-button>
-            <el-button size="small" @click="quickRange(7)">近7天</el-button>
-            <el-button size="small" @click="quickRange(30)">近30天</el-button>
-            <el-button size="small" @click="quickRange(90)">近90天</el-button>
-            <el-button size="small" @click="quickMonth">本月</el-button>
-          </el-button-group>
-        </el-form-item>
-        <el-form-item v-if="hasActiveFilters" class="active-filters">
-          <el-tag v-if="filters.page_key" closable @close="clearFilter('page')">页面：{{ pageDisplayName({ page_key: filters.page_key }) }}</el-tag>
-          <el-tag v-if="filters.tab_key" closable @close="clearFilter('tab')">Tab：{{ filters.tab_key }}</el-tag>
-          <el-tag v-if="filters.user_id" closable @close="clearFilter('user')">人员：{{ userDisplayName(filters.user_id) }}</el-tag>
-          <el-tag v-if="filters.system_role" closable @close="clearFilter('role')">角色：{{ filters.system_role }}</el-tag>
-          <el-tag v-if="filters.event_key" closable @close="clearFilter('event')">功能：{{ filters.event_key }}</el-tag>
-        </el-form-item>
-      </el-form>
-    </el-card>
-
-    <el-tabs v-model="activeTab" class="stats-tabs" @tab-change="handleTabChange">
-      <el-tab-pane label="访问概览" name="overview">
+      <el-tabs v-model="activeTab" class="stats-tabs" @tab-change="handleTabChange">
+        <el-tab-pane label="访问概览" name="overview">
         <el-alert
           v-if="!canViewRecords"
           type="info"
@@ -119,7 +51,7 @@
             </template>
             <Echart
               :options="trendOption"
-              height="300px"
+              height="220px"
               track-key="access_stats.trend"
               track-label="访问统计-访问趋势"
               @click="handleTrendClick"
@@ -141,7 +73,7 @@
               title="当前仅显示本人的在线访问"
               style="margin-bottom: 12px"
             />
-            <el-table :data="activeVisits" size="small" border v-loading="activeLoading" max-height="300">
+            <el-table :data="activeVisits" size="small" border v-loading="activeLoading" max-height="220">
               <el-table-column label="人员" width="110">
                 <template #default="{ row }">{{ row.display_name || row.username }}</template>
               </el-table-column>
@@ -176,7 +108,7 @@
             <Echart
               v-if="pageViewMode === 'bar'"
               :options="topPagesOption"
-              height="280px"
+              height="220px"
               track-key="access_stats.top_pages"
               track-label="访问统计-热门页面"
               @click="handlePageChartClick"
@@ -184,12 +116,12 @@
             <Echart
               v-else-if="pageViewMode === 'pie'"
               :options="pageShareOption"
-              height="280px"
+              height="220px"
               track-key="access_stats.top_pages_pie"
               track-label="访问统计-热门页面占比"
               @click="handlePageChartClick"
             />
-            <el-table v-else :data="topPageRows" size="small" border max-height="280">
+            <el-table v-else :data="topPageRows" size="small" border max-height="220">
               <el-table-column label="页面" min-width="160">
                 <template #default="{ row }">{{ pageRowLabel(row) }}</template>
               </el-table-column>
@@ -200,7 +132,7 @@
 
           <el-card v-if="canViewRecords" shadow="hover" class="panel">
             <template #header><span>近日人员访问情况</span></template>
-            <el-table :data="userSummaryRows" size="small" border v-loading="userSummaryLoading" max-height="280">
+            <el-table :data="userSummaryRows" size="small" border v-loading="userSummaryLoading" max-height="220">
               <el-table-column label="用户" width="110">
                 <template #default="{ row }">{{ row.display_name || row.username }}</template>
               </el-table-column>
@@ -218,14 +150,13 @@
           </el-card>
         </div>
 
-        <el-card v-if="canViewRecords" shadow="never" class="table-card">
+        <el-card v-if="isAdmin && canViewRecords" shadow="never" class="table-card">
           <template #header><span>访问记录</span></template>
           <el-table :data="records" border stripe v-loading="loading">
             <el-table-column label="访问人" width="130">
               <template #default="{ row }">{{ row.display_name || row.username }}</template>
             </el-table-column>
             <el-table-column prop="username" label="用户名" width="130" />
-            <el-table-column prop="system_role" label="角色" width="100" />
             <el-table-column label="页面" min-width="150">
               <template #default="{ row }">{{ pageDisplayName(row) }}</template>
             </el-table-column>
@@ -348,7 +279,6 @@
             <div class="person-meta">
               <div class="person-name">
                 {{ personSummary.display_name || personSummary.username }}
-                <el-tag v-if="personSummary.system_role" size="small">{{ personSummary.system_role }}</el-tag>
               </div>
               <div class="person-sub">共访问 {{ personSummary.visits || 0 }} 次 · 总时长 {{ formatSeconds(personSummary.total_duration_seconds) }}</div>
             </div>
@@ -431,7 +361,6 @@
             <el-table-column label="访问人" width="130">
               <template #default="{ row }">{{ row.display_name || row.username }}</template>
             </el-table-column>
-            <el-table-column prop="system_role" label="角色" width="100" />
             <el-table-column label="页面" min-width="160">
               <template #default="{ row }">{{ pageDisplayName(row) }}</template>
             </el-table-column>
@@ -493,7 +422,6 @@
             <el-table-column label="访问人" width="130">
               <template #default="{ row }">{{ row.display_name || row.username }}</template>
             </el-table-column>
-            <el-table-column prop="system_role" label="角色" width="100" />
             <el-table-column label="页面" min-width="160">
               <template #default="{ row }">{{ pageDisplayName(row) }}</template>
             </el-table-column>
@@ -581,8 +509,7 @@
               <el-table-column label="访问人" width="130">
                 <template #default="{ row }">{{ row.display_name || row.username }}</template>
               </el-table-column>
-              <el-table-column prop="system_role" label="角色" width="100" />
-              <el-table-column label="页面" min-width="150">
+                <el-table-column label="页面" min-width="150">
                 <template #default="{ row }">{{ pageDisplayName(row) }}</template>
               </el-table-column>
               <el-table-column label="Tab" width="120">
@@ -602,7 +529,6 @@
               <el-table-column v-if="clickGroupBy === 'user_event'" label="访问人" width="130">
                 <template #default="{ row }">{{ row.display_name || row.username }}</template>
               </el-table-column>
-              <el-table-column v-if="clickGroupBy === 'user_event'" prop="system_role" label="角色" width="100" />
               <el-table-column label="页面" min-width="150">
                 <template #default="{ row }">{{ pageDisplayName(row) }}</template>
               </el-table-column>
@@ -634,6 +560,7 @@
         </el-card>
       </el-tab-pane>
     </el-tabs>
+    </div>
 
     <el-dialog v-model="opsDialogVisible" :title="opsTitle" width="480px">
       <el-table :data="opsDetail" size="small" border>
@@ -649,8 +576,6 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { DataAnalysis, DataLine, Document, Pointer, Timer, User, View } from '@element-plus/icons-vue'
 import { api, useUserStore } from '../stores/user'
-import { useUiConfigStore } from '../stores/uiConfig'
-import { downloadBlob } from '../utils/download'
 import Echart from '../components/Echart.vue'
 import AccessStatCard from '../components/AccessStatCard.vue'
 import { useTabVisit } from '../utils/visitTracker'
@@ -665,25 +590,23 @@ import {
 } from '../utils/accessStats'
 
 const userStore = useUserStore()
-const ui = useUiConfigStore()
 
 const canViewRecords = computed(() => userStore.hasPermission('access_stats.view_records'))
 const canViewClicks = computed(() => userStore.hasPermission('access_stats.view_clicks'))
+const isAdmin = computed(() => {
+  if (userStore.isSystem === true) return true
+  const user = userStore.user
+  return user?.is_system === true || user?.role === 'admin'
+})
 
 const activeTab = ref('overview')
-const canExport = computed(() =>
-  userStore.hasPermission('access_stats.export') &&
-  (activeTab.value === 'click' ? canViewClicks.value : canViewRecords.value)
-)
 useTabVisit(activeTab, { overview: '访问概览', time: '时段分析', person: '按人员查看', page: '按页面查看', click: '点击分析' })
 
 const filters = reactive({
   dateRange: [],
   user_id: null,
-  system_role: '',
   page_key: '',
   tab_key: '',
-  keyword: '',
   event_key: ''
 })
 
@@ -735,15 +658,6 @@ const clickLoading = ref(false)
 
 const userOptions = ref([])
 const pageOptions = ref([])
-
-const roleOptions = computed(() => {
-  const roles = new Set()
-  userOptions.value.forEach(u => { if (u.system_role) roles.add(u.system_role) })
-  if (stats.value.role_distribution) {
-    stats.value.role_distribution.forEach(r => { if (r.system_role) roles.add(r.system_role) })
-  }
-  return Array.from(roles).sort()
-})
 
 const tabOptions = computed(() => {
   const list = pageOptions.value.filter(p => !filters.page_key || p.page_key === filters.page_key)
@@ -873,15 +787,6 @@ const clickDonutOption = computed(() => buildDonutOption(clickDonutRows.value, {
   centerValue: clickStats.value.total_clicks || 0
 }))
 
-const hasActiveFilters = computed(() => Boolean(
-  filters.page_key || filters.tab_key || filters.user_id || filters.system_role || filters.event_key
-))
-
-function userDisplayName(id) {
-  const user = userOptions.value.find(item => item.id === id)
-  return user ? (user.display_name || user.username) : String(id)
-}
-
 function formatDate(d) {
   const y = d.getFullYear()
   const m = String(d.getMonth() + 1).padStart(2, '0')
@@ -955,10 +860,8 @@ function baseParams() {
     start_time: start ? `${start} 00:00:00` : undefined,
     end_time: end ? `${end} 23:59:59` : undefined,
     user_id: filters.user_id || undefined,
-    system_role: filters.system_role || undefined,
     page_key: filters.page_key || undefined,
-    tab_key: filters.tab_key || undefined,
-    keyword: filters.keyword || undefined
+    tab_key: filters.tab_key || undefined
   }
 }
 
@@ -1166,21 +1069,6 @@ function handleQuery() {
   loadAll()
 }
 
-function handleReset() {
-  filters.dateRange = [formatDate(new Date()), formatDate(new Date())]
-  filters.user_id = null
-  filters.system_role = ''
-  filters.page_key = ''
-  filters.tab_key = ''
-  filters.keyword = ''
-  filters.event_key = ''
-  handleQuery()
-}
-
-function handlePageChange() {
-  filters.tab_key = ''
-}
-
 function handleRecordSizeChange() {
   recordPage.value = 1
   loadRecords()
@@ -1273,12 +1161,6 @@ function handleHeatmapClick(params) {
   handleQuery()
 }
 
-function handleExport() {
-  const url = activeTab.value === 'click' ? '/visits/clicks/export' : '/visits/export'
-  const params = activeTab.value === 'click' ? clickParams() : baseParams()
-  downloadBlob(url, params, activeTab.value === 'click' ? 'access_clicks.csv' : 'access_visits.csv')
-}
-
 function handlePageChartClick(params) {
   const data = params?.data
   if (!data || !data.page_key) return
@@ -1335,22 +1217,6 @@ function handleEventChartClick(params) {
       activeTab.value = 'click'
       clickGroupBy.value = 'user_event'
     }
-  }
-  handleQuery()
-}
-
-function clearFilter(kind) {
-  if (kind === 'page') {
-    filters.page_key = ''
-    filters.tab_key = ''
-  } else if (kind === 'tab') {
-    filters.tab_key = ''
-  } else if (kind === 'user') {
-    filters.user_id = null
-  } else if (kind === 'role') {
-    filters.system_role = ''
-  } else if (kind === 'event') {
-    filters.event_key = ''
   }
   handleQuery()
 }
@@ -1502,53 +1368,21 @@ onUnmounted(() => {
 <style scoped>
 .access-stats {
   min-height: 100%;
-  padding: 4px 4px 24px;
+  padding: 0 4px 24px;
   background: linear-gradient(180deg, #eef4ff 0%, #f7f9fc 240px, #f7f9fc 100%);
   border-radius: 10px;
 }
-.page-head {
+.stats-tabs-wrap {
+  position: relative;
+}
+.quick-date-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 40px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 6px 4px 14px;
-}
-.page-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 24px;
-  font-weight: 700;
-  color: #1f2d3d;
-}
-.page-title-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  color: #fff;
-  font-size: 20px;
-  background: linear-gradient(135deg, #3b82f6, #60a5fa);
-  box-shadow: 0 6px 14px rgba(59, 130, 246, 0.28);
-}
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.filter-card {
-  margin-bottom: 16px;
-  border-radius: 14px;
-  border: none;
-  box-shadow: 0 6px 20px rgba(31, 74, 138, 0.08);
-}
-.filter-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  align-items: center;
+  z-index: 2;
 }
 .card-header {
   display: flex;
@@ -1728,6 +1562,11 @@ onUnmounted(() => {
   .overview-grid-main {
     grid-template-columns: 1fr;
   }
+  .quick-date-bar {
+    position: static;
+    justify-content: flex-end;
+    margin-bottom: 8px;
+  }
 }
 @media (max-width: 900px) {
   .kpi-grid {
@@ -1744,9 +1583,9 @@ onUnmounted(() => {
   .kpi-grid {
     grid-template-columns: 1fr;
   }
-  .page-head {
-    flex-direction: column;
-    align-items: flex-start;
+  .quick-date-bar {
+    justify-content: flex-start;
+    overflow-x: auto;
   }
 }
 </style>

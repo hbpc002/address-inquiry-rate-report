@@ -11,6 +11,7 @@ from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.security import check_permission, get_current_user, require_permission
+from app.models.app_config import AppConfig
 from app.models.click_event import ClickEvent
 from app.models.database import get_db
 from app.models.page_visit import PageVisit
@@ -22,6 +23,7 @@ router = APIRouter(prefix="/api/visits", tags=["访问统计"])
 IDLE_TIMEOUT = timedelta(minutes=30)
 MAX_PAGE_SIZE = 200
 MAX_CLICK_BATCH = 200
+ACCESS_STATS_HIDE_LIST_KEY = "access_stats_hide_list"
 MAX_EXPORT_ROWS = 20000
 MAX_TREND_BUCKETS = 1500
 TREND_GRANULARITIES = ("auto", "day", "hour", "minute")
@@ -57,6 +59,11 @@ class ClickEventIn(BaseModel):
 
 class ClickBatchRequest(BaseModel):
     events: list[ClickEventIn]
+
+
+class AccessStatsHideListRequest(BaseModel):
+    role_ids: list[int] = []
+    user_ids: list[int] = []
 
 
 def _parse_dt(value: Optional[str], end_of_day: bool = False) -> Optional[datetime]:
@@ -145,6 +152,67 @@ def _can_view_all(current_user: dict) -> bool:
     return check_permission(current_user, "access_stats.view_all")
 
 
+def _is_admin_user(current_user: dict) -> bool:
+    return bool(current_user.get("is_system") or current_user.get("role") == "admin")
+
+
+def _admin_user_ids(db: Session) -> set[int]:
+    rows = (
+        db.query(User.id)
+        .outerjoin(Role, User.role_id == Role.id)
+        .filter(or_(User.role == "admin", Role.is_system.is_(True)))
+        .all()
+    )
+    return {row[0] for row in rows}
+
+
+def _read_hide_list(db: Session) -> dict:
+    result = {"role_ids": [], "user_ids": []}
+    rec = db.query(AppConfig).filter(AppConfig.key == ACCESS_STATS_HIDE_LIST_KEY).first()
+    if not rec or not rec.value:
+        return result
+    try:
+        stored = json.loads(rec.value)
+    except Exception:
+        return result
+    if not isinstance(stored, dict):
+        return result
+    for key in ("role_ids", "user_ids"):
+        values = stored.get(key)
+        if not isinstance(values, list):
+            continue
+        cleaned = []
+        for item in values:
+            try:
+                value = int(item)
+            except (TypeError, ValueError):
+                continue
+            if value not in cleaned:
+                cleaned.append(value)
+        result[key] = cleaned
+    return result
+
+
+def _hidden_user_ids(db: Session) -> set[int]:
+    config = _read_hide_list(db)
+    hidden = _admin_user_ids(db)
+    role_ids = config["role_ids"]
+    if role_ids:
+        role_names = [
+            row[0]
+            for row in db.query(Role.name).filter(Role.id.in_(role_ids)).all()
+            if row[0]
+        ]
+        conditions = [User.role_id.in_(role_ids)]
+        if role_names:
+            conditions.append(User.role.in_(role_names))
+        rows = db.query(User.id).filter(or_(*conditions)).all()
+        hidden.update(row[0] for row in rows)
+    if config["user_ids"]:
+        hidden.update(config["user_ids"])
+    return hidden
+
+
 def _load_scope_config(current_user: dict) -> dict:
     config = current_user.get("data_scope_config") or {}
     if isinstance(config, str):
@@ -176,9 +244,16 @@ def _apply_page_scope(query, model, current_user: dict):
     return query
 
 
-def _apply_scope(query, model, current_user: dict):
+def _apply_scope(query, model, current_user: dict, db: Session):
     if not _can_view_all(current_user):
-        query = query.filter(model.user_id == current_user["id"])
+        return query.filter(model.user_id == current_user["id"])
+    if _is_admin_user(current_user):
+        return query
+    hidden = _hidden_user_ids(db)
+    if hidden:
+        query = query.filter(
+            or_(model.user_id == current_user["id"], ~model.user_id.in_(hidden))
+        )
     return query
 
 
@@ -523,6 +598,54 @@ def report_clicks(
     return {"inserted": len(rows)}
 
 
+@router.get("/hide-list")
+def get_hide_list(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    require_permission(current_user, "system.config")
+    config = _read_hide_list(db)
+    role_rows = db.query(Role.id, Role.name).order_by(Role.name).all()
+    user_rows = (
+        db.query(User.id, User.username, User.display_name)
+        .order_by(User.display_name, User.username)
+        .all()
+    )
+    return {
+        "role_ids": config["role_ids"],
+        "user_ids": config["user_ids"],
+        "roles": [{"id": row.id, "name": row.name} for row in role_rows],
+        "users": [
+            {
+                "id": row.id,
+                "username": row.username,
+                "display_name": row.display_name,
+            }
+            for row in user_rows
+        ],
+    }
+
+
+@router.put("/hide-list")
+def put_hide_list(
+    body: AccessStatsHideListRequest,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    require_permission(current_user, "system.config")
+    role_ids = sorted({int(item) for item in body.role_ids})
+    user_ids = sorted({int(item) for item in body.user_ids})
+    rec = db.query(AppConfig).filter(AppConfig.key == ACCESS_STATS_HIDE_LIST_KEY).first()
+    if not rec:
+        rec = AppConfig(key=ACCESS_STATS_HIDE_LIST_KEY, value="")
+        db.add(rec)
+    rec.value = json.dumps(
+        {"role_ids": role_ids, "user_ids": user_ids}, ensure_ascii=False
+    )
+    db.commit()
+    return {"role_ids": role_ids, "user_ids": user_ids}
+
+
 @router.get("/active")
 def get_active_visits(
     db: Session = Depends(get_db),
@@ -532,7 +655,7 @@ def get_active_visits(
     now = datetime.now()
     cutoff = now - IDLE_TIMEOUT
     query = _apply_page_scope(
-        _apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user
+        _apply_scope(db.query(PageVisit), PageVisit, current_user, db), PageVisit, current_user
     )
     rows = (
         query.filter(PageVisit.leave_at.is_(None), PageVisit.last_seen_at >= cutoff)
@@ -601,7 +724,7 @@ def get_activity(
     bucket_expr = func.date_trunc(granularity, PageVisit.enter_at)
 
     base = _apply_page_scope(
-        _apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user
+        _apply_scope(db.query(PageVisit), PageVisit, current_user, db), PageVisit, current_user
     )
     base = _apply_visit_filters(
         base, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
@@ -685,7 +808,7 @@ def get_person_activity(
     end_at = _parse_dt(end_time, end_of_day=True)
 
     base = _apply_page_scope(
-        _apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user
+        _apply_scope(db.query(PageVisit), PageVisit, current_user, db), PageVisit, current_user
     )
     base = _apply_visit_filters(
         base, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
@@ -729,7 +852,7 @@ def get_person_activity(
         pages = {row.page_key for row in rows if row.page_key}
         click_day = func.date(ClickEvent.event_time)
         cq = _apply_page_scope(
-            _apply_scope(db.query(ClickEvent), ClickEvent, current_user), ClickEvent, current_user
+            _apply_scope(db.query(ClickEvent), ClickEvent, current_user, db), ClickEvent, current_user
         )
         cq = _apply_click_filters(
             cq, start_at, end_at, user_id, system_role, page_key, tab_key, None, keyword
@@ -802,7 +925,7 @@ def get_user_summary(
     end_at = _parse_dt(end_time, end_of_day=True)
 
     base = _apply_page_scope(
-        _apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user
+        _apply_scope(db.query(PageVisit), PageVisit, current_user, db), PageVisit, current_user
     )
     base = _apply_visit_filters(
         base, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
@@ -894,7 +1017,7 @@ def get_records(
     start_at = _parse_dt(start_time)
     end_at = _parse_dt(end_time, end_of_day=True)
 
-    query = _apply_page_scope(_apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user)
+    query = _apply_page_scope(_apply_scope(db.query(PageVisit), PageVisit, current_user, db), PageVisit, current_user)
     query = _apply_visit_filters(
         query, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
     )
@@ -927,7 +1050,7 @@ def get_stats(
     start_at = _parse_dt(start_time)
     end_at = _parse_dt(end_time, end_of_day=True)
 
-    base = _apply_page_scope(_apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user)
+    base = _apply_page_scope(_apply_scope(db.query(PageVisit), PageVisit, current_user, db), PageVisit, current_user)
     base = _apply_visit_filters(
         base, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
     )
@@ -944,7 +1067,7 @@ def get_stats(
         prev_end = start_at - timedelta(microseconds=1)
         prev_start = prev_end - span
         prev_base = _apply_page_scope(
-            _apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user
+            _apply_scope(db.query(PageVisit), PageVisit, current_user, db), PageVisit, current_user
         )
         prev_base = _apply_visit_filters(
             prev_base, prev_start, prev_end, user_id, system_role, page_key, tab_key, keyword
@@ -1182,7 +1305,7 @@ def get_click_stats(
     start_at = _parse_dt(start_time)
     end_at = _parse_dt(end_time, end_of_day=True)
 
-    base = _apply_page_scope(_apply_scope(db.query(ClickEvent), ClickEvent, current_user), ClickEvent, current_user)
+    base = _apply_page_scope(_apply_scope(db.query(ClickEvent), ClickEvent, current_user, db), ClickEvent, current_user)
     base = _apply_click_filters(
         base, start_at, end_at, user_id, system_role, page_key, tab_key, event_key, keyword
     )
@@ -1365,7 +1488,7 @@ def get_clicks(
     start_at = _parse_dt(start_time)
     end_at = _parse_dt(end_time, end_of_day=True)
 
-    base = _apply_page_scope(_apply_scope(db.query(ClickEvent), ClickEvent, current_user), ClickEvent, current_user)
+    base = _apply_page_scope(_apply_scope(db.query(ClickEvent), ClickEvent, current_user, db), ClickEvent, current_user)
     base = _apply_click_filters(
         base, start_at, end_at, user_id, system_role, page_key, tab_key, event_key, keyword
     )
@@ -1454,7 +1577,7 @@ def get_pages(
     current_user: dict = Depends(get_current_user),
 ):
     _require_access_view(current_user)
-    query = _apply_page_scope(_apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user)
+    query = _apply_page_scope(_apply_scope(db.query(PageVisit), PageVisit, current_user, db), PageVisit, current_user)
     rows = (
         query.with_entities(
             PageVisit.page_key,
@@ -1498,6 +1621,12 @@ def get_visible_users(
         .order_by(User.display_name, User.username)
         .all()
     )
+    if not _is_admin_user(current_user):
+        hidden = _hidden_user_ids(db)
+        rows = [
+            row for row in rows
+            if row.id == current_user["id"] or row.id not in hidden
+        ]
     return [
         {
             "id": row.id,
@@ -1542,7 +1671,7 @@ def export_visits(
     start_at = _parse_dt(start_time)
     end_at = _parse_dt(end_time, end_of_day=True)
 
-    query = _apply_page_scope(_apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user)
+    query = _apply_page_scope(_apply_scope(db.query(PageVisit), PageVisit, current_user, db), PageVisit, current_user)
     query = _apply_visit_filters(
         query, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
     )
@@ -1554,7 +1683,6 @@ def export_visits(
             [
                 data["display_name"] or data["username"],
                 data["username"],
-                data["system_role"],
                 data["page_title"] or data["page_key"],
                 data["tab_title"] or data["tab_key"] or "",
                 data["enter_at"] or "",
@@ -1563,7 +1691,7 @@ def export_visits(
             ]
         )
     return _csv_response(
-        ["访问人", "用户名", "角色", "页面", "Tab", "进入时间", "离开时间", "停留秒数"],
+        ["访问人", "用户名", "页面", "Tab", "进入时间", "离开时间", "停留秒数"],
         rows,
         "access_visits.csv",
     )
@@ -1587,7 +1715,7 @@ def export_clicks(
     start_at = _parse_dt(start_time)
     end_at = _parse_dt(end_time, end_of_day=True)
 
-    query = _apply_page_scope(_apply_scope(db.query(ClickEvent), ClickEvent, current_user), ClickEvent, current_user)
+    query = _apply_page_scope(_apply_scope(db.query(ClickEvent), ClickEvent, current_user, db), ClickEvent, current_user)
     query = _apply_click_filters(
         query, start_at, end_at, user_id, system_role, page_key, tab_key, event_key, keyword
     )
@@ -1598,7 +1726,6 @@ def export_clicks(
             [
                 item.display_name or item.username,
                 item.username,
-                item.system_role,
                 item.page_title or item.page_key or "",
                 item.tab_title or item.tab_key or "",
                 item.event_label or item.event_key,
@@ -1608,7 +1735,7 @@ def export_clicks(
             ]
         )
     return _csv_response(
-        ["访问人", "用户名", "角色", "页面", "Tab", "点击功能", "事件标识", "上下文", "点击时间"],
+        ["访问人", "用户名", "页面", "Tab", "点击功能", "事件标识", "上下文", "点击时间"],
         rows,
         "access_clicks.csv",
     )

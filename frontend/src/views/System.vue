@@ -121,6 +121,62 @@
         </el-card>
       </el-tab-pane>
 
+      <el-tab-pane v-if="userStore.hasPermission('system.config')" label="访问统计设置" name="access_stats">
+        <el-card>
+          <template #header>
+            <div class="card-header">
+              <span>访问统计隐藏名单</span>
+            </div>
+          </template>
+          <el-alert
+            type="info"
+            :closable="false"
+            title="管理员访问数据始终对非管理员隐藏；以下角色和用户也会对所有非管理员隐藏。"
+            style="margin-bottom: 16px"
+          />
+          <el-form :model="accessStatsForm" label-width="120px" style="max-width: 720px">
+            <el-form-item label="隐藏角色">
+              <el-select
+                v-model="accessStatsForm.role_ids"
+                multiple
+                filterable
+                clearable
+                placeholder="选择需要隐藏的角色"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="role in accessStatsOptions.roles"
+                  :key="role.id"
+                  :label="role.name"
+                  :value="role.id"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="隐藏用户">
+              <el-select
+                v-model="accessStatsForm.user_ids"
+                multiple
+                filterable
+                clearable
+                placeholder="选择需要隐藏的用户"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="user in accessStatsOptions.users"
+                  :key="user.id"
+                  :label="user.display_name ? `${user.display_name} (${user.username})` : user.username"
+                  :value="user.id"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" :loading="savingAccessStats" data-track-key="system.save" data-track-label="保存访问统计设置" @click="saveAccessStatsConfig">保存</el-button>
+              <el-button data-track-key="system.reset" data-track-label="重置访问统计设置" @click="loadAccessStatsConfig">重置</el-button>
+            </el-form-item>
+          </el-form>
+        </el-card>
+      </el-tab-pane>
+
       <el-tab-pane v-if="userStore.hasPermission('agent.config')" label="智能体配置" name="llm">
         <el-tabs v-model="agentSubTab">
           <el-tab-pane label="模型提供商" name="providers">
@@ -166,7 +222,7 @@ const uiConfig = useUiConfigStore()
 const uiLabelItems = UI_LABEL_ITEMS
 
 const activeTab = ref('logs')
-useTabVisit(activeTab, { logs: '操作日志', data: '数据管理', changelogs: '更新日志', ui: '系统配置', llm: '智能体配置' })
+useTabVisit(activeTab, { logs: '操作日志', data: '数据管理', changelogs: '更新日志', ui: '系统配置', access_stats: '访问统计设置', llm: '智能体配置' })
 const agentSubTab = ref('providers')
 const logs = ref([])
 const changelogs = ref([])
@@ -180,6 +236,9 @@ const changelogForm = ref({ id: null, title: '', content: '' })
 const savingChangelog = ref(false)
 const uiForm = ref({ ...uiConfig.labels })
 const savingUiLabels = ref(false)
+const accessStatsForm = ref({ role_ids: [], user_ids: [] })
+const accessStatsOptions = ref({ roles: [], users: [] })
+const savingAccessStats = ref(false)
 
 function refreshUiForm() {
   uiForm.value = { ...uiConfig.labels }
@@ -203,6 +262,37 @@ async function saveUiLabels() {
     ElMessage.error(e.response?.data?.detail || '保存失败')
   } finally {
     savingUiLabels.value = false
+  }
+}
+
+async function loadAccessStatsConfig() {
+  try {
+    const res = await api.get('/visits/hide-list')
+    accessStatsOptions.value = {
+      roles: res.data.roles || [],
+      users: res.data.users || []
+    }
+    accessStatsForm.value = {
+      role_ids: res.data.role_ids || [],
+      user_ids: res.data.user_ids || []
+    }
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '访问统计设置加载失败')
+  }
+}
+
+async function saveAccessStatsConfig() {
+  savingAccessStats.value = true
+  try {
+    await api.put('/visits/hide-list', {
+      role_ids: accessStatsForm.value.role_ids,
+      user_ids: accessStatsForm.value.user_ids
+    })
+    ElMessage.success('访问统计设置已保存')
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '访问统计设置保存失败')
+  } finally {
+    savingAccessStats.value = false
   }
 }
 
@@ -319,6 +409,7 @@ async function handleDeleteChangelog(row) {
 onMounted(() => {
   loadChangelogs()
   uiConfig.load().finally(refreshUiForm)
+  if (userStore.hasPermission('system.config')) loadAccessStatsConfig()
 })
 </script>
 

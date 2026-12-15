@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from app.models.database import Base, SessionLocal, engine, init_db
 from app.models.user import User
+from app.models.role import Role
 from app.models.click_event import ClickEvent
 from app.models.page_visit import PageVisit
 from app.main import app
@@ -114,6 +115,7 @@ def _clean():
     try:
         db.execute(text("DELETE FROM click_events"))
         db.execute(text("DELETE FROM page_visits"))
+        db.execute(text("DELETE FROM app_configs WHERE key = 'access_stats_hide_list'"))
         db.commit()
     finally:
         db.close()
@@ -336,7 +338,8 @@ class TestPageVisits:
         scoped_rows = client.get(
             "/api/visits/user-summary", params={"start_time": today, "end_time": today}
         ).json()
-        assert scoped_rows["total"] == 2
+        assert scoped_rows["total"] == 1
+        assert {i["user_id"] for i in scoped_rows["items"]} == {2}
         assert {i["top_page"]["page_key"] for i in scoped_rows["items"]} == {"reports"}
 
         _as(_user_view_only)
@@ -360,8 +363,13 @@ class TestPageVisits:
         assert client.get("/api/visits/records").json()["total"] == 2
 
         _as(_user_view_all)
-        assert client.get("/api/visits/records").json()["total"] == 2
+        visible = client.get("/api/visits/records").json()
+        assert visible["total"] == 1
+        assert visible["items"][0]["username"] == "leader"
         assert client.get("/api/visits/export").status_code == 200
+        export_body = client.get("/api/visits/export").content.decode("utf-8-sig")
+        assert "leader" in export_body
+        assert "admin" not in export_body
 
     def test_no_permission_is_forbidden(self):
         _as(_user_no_permission)
@@ -403,10 +411,12 @@ class TestPageVisits:
             "data_scope_config": json.dumps({"access_stats_pages": ["Reports"]}),
         }
         _as(scoped)
+        _enter(page_key="reports", page_title="考勤报表")
 
         records = client.get("/api/visits/records").json()
         assert records["total"] == 1
         assert records["items"][0]["page_key"] == "reports"
+        assert records["items"][0]["username"] == "leader"
 
         stats = client.get("/api/visits/stats").json()
         assert stats["total_visits"] == 1
@@ -425,7 +435,7 @@ class TestPageVisits:
         assert "员工管理" not in body
 
         _as(_admin_user)
-        assert client.get("/api/visits/records").json()["total"] == 2
+        assert client.get("/api/visits/records").json()["total"] == 3
 
     def test_click_batch_grouping_and_context(self):
         _as(_admin_user)
@@ -611,3 +621,64 @@ class TestPageVisits:
         assert manager_perms["access_stats.export"] is False
         assert user_perms["access_stats.view"] is False
         assert admin_perms["access_stats.view"] is True
+
+    def test_hidden_roles_and_users_are_invisible_to_non_admin(self):
+        _as(_admin_user)
+        _enter(page_key="employees", page_title="员工管理")
+
+        db = SessionLocal()
+        try:
+            db.add(Role(id=3, name="observer", description="观察员", permissions="{}"))
+            db.add(User(
+                id=3,
+                username="observer",
+                password_hash="x",
+                display_name="观察员",
+                role="observer",
+                role_id=3,
+                is_active=True,
+            ))
+            db.commit()
+        finally:
+            db.close()
+
+        observer = {
+            "id": 3,
+            "username": "observer",
+            "display_name": "观察员",
+            "role": "observer",
+            "is_system": False,
+            "permissions": '{"access_stats.view": true, "access_stats.view_records": true, "access_stats.view_all": true}',
+        }
+        _as(observer)
+        _enter(page_key="reports", page_title="考勤报表")
+
+        _as(_user_view_all)
+        _enter(page_key="reports", page_title="考勤报表")
+        assert client.get("/api/visits/hide-list").status_code == 403
+        assert client.put("/api/visits/hide-list", json={}).status_code == 403
+
+        _as(_admin_user)
+        resp = client.put(
+            "/api/visits/hide-list",
+            json={"role_ids": [3], "user_ids": [2]},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["role_ids"] == [3]
+        assert resp.json()["user_ids"] == [2]
+        config = client.get("/api/visits/hide-list")
+        assert config.status_code == 200
+        assert {role["id"] for role in config.json()["roles"]} == {3}
+        assert any(user["id"] == 3 for user in config.json()["users"])
+
+        _as(_user_view_all)
+        visible = client.get("/api/visits/records").json()
+        assert visible["total"] == 1
+        assert visible["items"][0]["user_id"] == 2
+        users = client.get("/api/visits/users").json()
+        assert {item["id"] for item in users} == {2}
+
+        _as(_admin_user)
+        assert client.get("/api/visits/records").json()["total"] == 3
+        all_users = client.get("/api/visits/users").json()
+        assert {item["id"] for item in all_users} == {1, 2, 3}
