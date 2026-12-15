@@ -42,6 +42,10 @@
           <el-icon><DataAnalysis /></el-icon>
           <span>{{ ui.labels.marketing_overall_report }}</span>
         </el-menu-item>
+        <el-menu-item v-if="userStore.canView('cross_marketing_report')" index="/cross-marketing-report">
+          <el-icon><DataAnalysis /></el-icon>
+          <span>{{ ui.labels.cross_marketing_report }}</span>
+        </el-menu-item>
         <el-menu-item v-if="userStore.canView('reports')" index="/reports">
           <el-icon><DataAnalysis /></el-icon>
           <span>{{ ui.labels.reports }}</span>

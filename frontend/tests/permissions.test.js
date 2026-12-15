@@ -48,8 +48,10 @@ describe('营销统计权限', () => {
     expect(PERMISSION_REGISTRY.marketing_opening.permissions.upload).toBe('导入')
     expect(PERMISSION_REGISTRY.marketing_opening.permissions.delete).toBe('删除')
     expect(PERMISSION_REGISTRY.marketing_opening_report.permissions.export).toBe('导出')
+    expect(PERMISSION_REGISTRY.cross_marketing_report.permissions.view).toBe('查看')
+    expect(PERMISSION_REGISTRY.cross_marketing_report.permissions.export).toBe('导出')
     const keys = getAllPermissionKeys()
-    for (const key of ['marketing.view', 'marketing.upload', 'marketing.delete', 'marketing.export', 'marketing_report.view', 'marketing_report.export', 'marketing_overall.view', 'marketing_overall.export', 'marketing_settings.view', 'marketing_settings.edit', 'marketing_opening.view', 'marketing_opening.upload', 'marketing_opening.delete', 'marketing_opening.export', 'marketing_opening_report.view', 'marketing_opening_report.export']) {
+    for (const key of ['marketing.view', 'marketing.upload', 'marketing.delete', 'marketing.export', 'marketing_report.view', 'marketing_report.export', 'marketing_overall.view', 'marketing_overall.export', 'marketing_settings.view', 'marketing_settings.edit', 'marketing_opening.view', 'marketing_opening.upload', 'marketing_opening.delete', 'marketing_opening.export', 'marketing_opening_report.view', 'marketing_opening_report.export', 'cross_marketing_report.view', 'cross_marketing_report.export']) {
       expect(keys).toContain(key)
     }
   })

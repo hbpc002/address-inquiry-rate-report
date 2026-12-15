@@ -13,6 +13,7 @@ const EXPECTED = [
   ['marketing_settings', '营销设置'],
   ['marketing_opening', '开口率明细'],
   ['marketing_opening_report', '开口率报表'],
+  ['cross_marketing_report', '交叉营销日报'],
   ['reports', '考勤报表'],
   ['access_stats', '访问统计'],
   ['menu_data', '数据管理'],
@@ -33,7 +34,7 @@ const EXPECTED = [
 ]
 
 describe('uiLabels 元数据清单', () => {
-  it('包含全部 28 个菜单可配置项', () => {
+  it('包含全部 29 个菜单可配置项', () => {
     expect(UI_LABEL_ITEMS.map((item) => item.key)).toEqual(EXPECTED.map(([key]) => key))
   })
 

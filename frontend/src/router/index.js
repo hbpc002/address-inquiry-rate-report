@@ -109,6 +109,12 @@ const routes = [
         meta: { permission: 'marketing_overall.view', title: '总体营销' }
       },
       {
+        path: 'cross-marketing-report',
+        name: 'CrossMarketingReport',
+        component: () => import('../views/CrossMarketingReport.vue'),
+        meta: { permission: 'cross_marketing_report.view', title: '交叉营销日报' }
+      },
+      {
         path: 'marketing-settings',
         name: 'MarketingSettings',
         component: () => import('../views/MarketingSettings.vue'),

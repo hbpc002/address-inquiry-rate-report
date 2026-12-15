@@ -6,6 +6,7 @@
           <span>{{ ui.labels.marketing_orders }}</span>
           <div>
             <el-button v-if="userStore.hasPermission('marketing.export')" type="success" @click="handleExport">导出营销明细</el-button>
+            <el-button v-if="userStore.hasPermission('marketing.upload')" type="warning" @click="crossDialogVisible = true">导入交叉营销日报</el-button>
             <el-button v-if="userStore.hasPermission('marketing.upload')" type="primary" @click="dialogVisible = true">导入营销明细</el-button>
           </div>
         </div>
@@ -125,6 +126,33 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-if="userStore.hasPermission('marketing.upload')" v-model="crossDialogVisible" title="导入交叉营销日报" width="560px" @closed="closeCrossDialog">
+      <el-upload
+        drag
+        :auto-upload="false"
+        multiple
+        accept=".xlsx,.XLSX"
+        :on-change="handleCrossFileChange"
+        :on-remove="handleCrossFileRemove"
+        :file-list="crossFileList"
+      >
+        <el-icon class="el-icon--upload"><upload-filled /></el-icon>
+        <div class="el-upload__text">拖拽交叉营销日报 XLSX 到此处，或<em>点击选择</em></div>
+        <template #tip>
+          <div class="el-upload__tip">只取“地市名称=合计、受理渠道=合计”的全省汇总行；同一天重复导入会覆盖该日数据。</div>
+        </template>
+      </el-upload>
+      <div v-if="crossUploadResults.length" style="margin-top: 12px">
+        <el-tag v-for="r in crossUploadResults" :key="r.file" :type="r.success ? 'success' : 'danger'" style="margin: 2px; white-space: normal; height: auto; line-height: 1.4; padding: 4px 8px">
+          {{ r.file }} → {{ r.success ? `${r.date}，批次 ${r.batch}${r.overwritten ? '，已覆盖同日旧数据' : ''}` : r.error }}
+        </el-tag>
+      </div>
+      <template #footer>
+        <el-button @click="closeCrossDialog">取消</el-button>
+        <el-button type="primary" :loading="crossUploading" @click="handleCrossUpload">导入</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="deleteByDateVisible" title="按竣工日期删除" width="360px">
       <el-date-picker v-model="deleteDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width: 100%" />
       <template #footer>
@@ -149,6 +177,10 @@ const ui = useUiConfigStore()
 const tableData = ref([])
 const dialogVisible = ref(false)
 const uploading = ref(false)
+const crossDialogVisible = ref(false)
+const crossUploading = ref(false)
+const crossFileList = ref([])
+const crossUploadResults = ref([])
 const deleteByDateVisible = ref(false)
 const deleteDate = ref('')
 const deletingByDate = ref(false)
@@ -312,6 +344,65 @@ function closeDialog() {
   dialogVisible.value = false
   fileList.value = []
   uploadResults.value = []
+}
+
+function handleCrossFileChange(file, files) {
+  crossFileList.value = files.map(f => ({ name: f.name, raw: f.raw }))
+}
+
+function handleCrossFileRemove(file, files) {
+  crossFileList.value = files.map(f => ({ name: f.name, raw: f.raw }))
+}
+
+async function uploadCrossFile(f) {
+  const formData = new FormData()
+  formData.append('file', f.raw)
+  return api.post('/cross-marketing/import', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  })
+}
+
+async function handleCrossUpload() {
+  if (!crossFileList.value.length) {
+    ElMessage.warning('请选择文件')
+    return
+  }
+  crossUploading.value = true
+  crossUploadResults.value = []
+  let successCount = 0
+  let failCount = 0
+  for (const f of crossFileList.value) {
+    try {
+      const res = await uploadCrossFile(f)
+      crossUploadResults.value.push({
+        file: f.name,
+        success: true,
+        date: res.data.date,
+        batch: res.data.batch,
+        overwritten: res.data.overwritten
+      })
+      successCount++
+    } catch (e) {
+      crossUploadResults.value.push({
+        file: f.name,
+        success: false,
+        error: e.response?.data?.detail || '导入失败'
+      })
+      failCount++
+    }
+  }
+  crossUploading.value = false
+  if (failCount === 0) {
+    ElMessage.success(`全部导入成功，共${successCount}个文件`)
+  } else {
+    ElMessage.warning(`${successCount}个文件成功，${failCount}个文件失败`)
+  }
+}
+
+function closeCrossDialog() {
+  crossDialogVisible.value = false
+  crossFileList.value = []
+  crossUploadResults.value = []
 }
 
 async function handleDelete(row) {

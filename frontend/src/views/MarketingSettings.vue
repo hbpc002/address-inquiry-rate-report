@@ -5,7 +5,7 @@
         <div class="card-header">
           <span>{{ ui.labels.marketing_settings }}</span>
           <el-button
-            v-if="activeTab !== 'broadband'"
+            v-if="!['broadband', 'cross_marketing'].includes(activeTab)"
             type="success"
             :loading="saving"
             data-track-key="marketing_settings.save"
@@ -13,7 +13,7 @@
             @click="saveRules"
           >保存行分类规则</el-button>
           <el-button
-            v-else
+            v-if="activeTab === 'broadband'"
             type="success"
             :loading="savingBroadband"
             data-track-key="marketing_settings.save_broadband"
@@ -418,6 +418,47 @@
             </el-table-column>
           </el-table>
         </el-tab-pane>
+
+        <el-tab-pane label="交叉营销日报" name="cross_marketing">
+          <el-alert
+            type="info"
+            :closable="false"
+            show-icon
+            title="设置交叉营销日报的默认日目标与月目标。用户在日报页面临时调整只影响当前页面，刷新后恢复这里保存的默认值。"
+            style="margin-bottom: 16px"
+          />
+          <el-form label-width="100px" style="max-width: 460px">
+            <el-form-item label="默认日目标">
+              <el-input-number
+                v-model="crossTargets.daily_target"
+                :min="0"
+                :step="1"
+                :disabled="!canEditCrossTargets"
+                controls-position="right"
+                style="width: 180px"
+              />
+            </el-form-item>
+            <el-form-item label="默认月目标">
+              <el-input-number
+                v-model="crossTargets.monthly_target"
+                :min="0"
+                :step="1000"
+                :disabled="!canEditCrossTargets"
+                controls-position="right"
+                style="width: 180px"
+              />
+            </el-form-item>
+            <el-form-item>
+              <el-button
+                v-if="canEditCrossTargets"
+                type="primary"
+                :loading="savingCrossTargets"
+                @click="saveCrossTargets"
+              >保存默认目标</el-button>
+              <el-button @click="loadCrossTargets">重置</el-button>
+            </el-form-item>
+          </el-form>
+        </el-tab-pane>
       </el-tabs>
     </el-card>
 
@@ -498,11 +539,12 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
-import { api } from '../stores/user'
+import { api, useUserStore } from '../stores/user'
 import { useUiConfigStore } from '../stores/uiConfig'
 import { ElMessage } from 'element-plus'
 
 const ui = useUiConfigStore()
+const userStore = useUserStore()
 const activeTab = ref('online')
 const saving = ref(false)
 const savingBroadband = ref(false)
@@ -519,6 +561,12 @@ const productOptions = ref([])
 const selectedProduct = ref('')
 const productOptionsLoading = ref(false)
 const savingProducts = ref(false)
+const savingCrossTargets = ref(false)
+const crossTargets = reactive({
+  daily_target: 3287,
+  monthly_target: 90000
+})
+const canEditCrossTargets = computed(() => userStore.hasPermission('marketing_settings.edit'))
 
 const MATCH_TYPES = [
   { value: 'contains', label: '包含' },
@@ -770,6 +818,32 @@ function productOptionLabel(item) {
   return `${item.product_name || item.product_id}${count}`
 }
 
+async function loadCrossTargets() {
+  try {
+    const res = await api.get('/cross-marketing/targets')
+    crossTargets.daily_target = Number(res.data?.daily_target ?? 3287)
+    crossTargets.monthly_target = Number(res.data?.monthly_target ?? 90000)
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '加载交叉营销目标失败')
+  }
+}
+
+async function saveCrossTargets() {
+  savingCrossTargets.value = true
+  try {
+    await api.put('/cross-marketing/targets', {
+      daily_target: crossTargets.daily_target,
+      monthly_target: crossTargets.monthly_target
+    })
+    ElMessage.success('交叉营销日报默认目标已保存')
+    await loadCrossTargets()
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '保存失败')
+  } finally {
+    savingCrossTargets.value = false
+  }
+}
+
 async function loadKeyProducts() {
   const res = await api.get('/marketing/key-products')
   keyProducts.value = (res.data.products || []).map((item) => ({
@@ -850,7 +924,8 @@ onMounted(async () => {
       loadBroadbandRules(),
       loadBroadbandPreview(),
       loadKeyProducts(),
-      loadProductOptions()
+      loadProductOptions(),
+      loadCrossTargets()
     ])
   } catch (e) {
     ElMessage.error(e.response?.data?.detail || '加载失败')

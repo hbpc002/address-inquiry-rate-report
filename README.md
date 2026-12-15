@@ -1264,6 +1264,7 @@ def get_default_permissions(role_name):
 | v1.14 | 2026-11-11 | 总体营销“营销工单”分区接入宽带营销竣工订单，计入“宽带新装”列 |
 | v1.15 | 2026-11-11 | 营销设置按数据源分 Tab，新增宽带独立组织机构规则、继承规则展示与工号兜底规则 |
 | v1.16 | 2026-11-11 | 行分类规则新增“其他（兜底）”匹配方式，具体规则未命中后归入指定现有行 |
+| v1.17 | 2026-12-15 | 新增交叉营销日报导入与报表、日/月目标完成时序、营销设置默认目标及角色权限 |
 
 ---
 
@@ -1356,7 +1357,8 @@ def get_default_permissions(role_name):
 | 开口率明细 | `/marketing-openings` | `marketing_opening.view` / `marketing_opening.upload` / `marketing_opening.delete` / `marketing_opening.export` | 导入“大模型质检台导出”原始表，查看/删除/导出开口明细 |
 | 开口率报表 | `/marketing-opening-report` | `marketing_opening_report.view` / `marketing_opening_report.export` | 按员工、班组、班级、日期汇总总开口率及 O-X 十列分产品开口量 |
 | 总体营销 | `/marketing-overall` | `marketing_overall.view` / `marketing_overall.export` | 固定 9 列总体营销表、重点业务产品统计表及带样式 Excel 导出 |
-| 营销设置 | `/marketing-settings` | `marketing_settings.view` / `marketing_settings.edit` | 按数据源配置行分类规则、宽带组织机构与工号兜底规则、重点业务产品配置 |
+| 交叉营销日报 | `/cross-marketing-report` | `cross_marketing_report.view` / `cross_marketing_report.export` | 导入全省汇总日报，按日展示业务办理量、用户数与目标完成时序 |
+| 营销设置 | `/marketing-settings` | `marketing_settings.view` / `marketing_settings.edit` | 按数据源配置行分类规则、宽带组织机构与工号兜底规则、重点业务产品配置、交叉营销默认目标 |
 
 ### 16.2 明细导入规则
 
@@ -1433,7 +1435,19 @@ def get_default_permissions(role_name):
 - 开口率报表支持员工、班组、班级、按日四个维度，并展示 O-X 十列分产品开口量。
 - 现有营销统计仅增加“开口率”列，统计行为仍以营销明细为主，不因开口数据新增员工行；产品维度不展示开口率。
 
-### 16.8 主要 API
+### 16.8 交叉营销日报
+
+- 导入入口在“营销明细”页，数据独立存储于 `cross_marketing_daily`，不混入营销明细表。
+- 源表只取“地市名称=合计、受理渠道=合计”的全省汇总行，字段取“客服发展量合计”：
+  - 叠加包 → 线上直办
+  - 套餐变更、宽带新装、移网新装、终端、云智产品 → 同名字段
+  - 业务办理量 = 上述 6 项之和
+  - 用户数 = 通报指标 → 用户量 → 来话
+- 源数据为月初至统计日的累计值；日报按“前一日累计”做差得到当日增量。缺前一日数据时该日增量留空，合计取当月最新累计。
+- 默认日目标 `3287`、月目标 `90000` 保存在 `app_configs` 的 `cross_marketing_targets`。管理员可在“营销设置 → 交叉营销日报”页签修改默认值；日报页可临时调整，刷新后恢复默认。
+- 完成时序 = 业务办理量 ÷ 目标 × 100%；每日使用日目标，合计行使用月目标。
+
+### 16.9 主要 API
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
@@ -1461,3 +1475,7 @@ def get_default_permissions(role_name):
 | GET | `/api/marketing-openings/report/export` | 导出开口率多维报表 |
 | GET | `/api/marketing/overall-report` | 总体营销数据，支持 `product_source=xszb/fwgd/all`，`data_ranges` 含 `broadband` |
 | GET | `/api/marketing/overall-report/export` | 总体营销 Excel 导出，支持 `product_source` |
+| POST | `/api/cross-marketing/import` | 导入交叉营销日报（地市=合计、受理渠道=合计） |
+| GET | `/api/cross-marketing/report` | 交叉营销日报按月汇总，返回 31 天日增、合计和完成时序 |
+| GET | `/api/cross-marketing/report/export` | 交叉营销日报 CSV 导出 |
+| GET/PUT | `/api/cross-marketing/targets` | 读取/保存交叉营销默认日目标与月目标 |

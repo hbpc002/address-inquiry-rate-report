@@ -7,6 +7,7 @@ export const ACCESS_ROUTES = [
   { path: '/marketing-report', permission: 'marketing_report.view' },
   { path: '/marketing-opening-report', permission: 'marketing_opening_report.view' },
   { path: '/marketing-overall', permission: 'marketing_overall.view' },
+  { path: '/cross-marketing-report', permission: 'cross_marketing_report.view' },
   { path: '/reports', permission: 'reports.view' },
   { path: '/schedules', permission: 'schedules.view' },
   { path: '/employees', permission: 'employees.view' },

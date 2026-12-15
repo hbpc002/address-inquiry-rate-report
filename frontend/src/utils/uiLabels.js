@@ -10,6 +10,7 @@ export const UI_LABEL_ITEMS = [
   { key: 'marketing_settings', label: '营销设置', default: '营销设置' },
   { key: 'marketing_opening', label: '开口率明细', default: '开口率明细' },
   { key: 'marketing_opening_report', label: '开口率报表', default: '开口率报表' },
+  { key: 'cross_marketing_report', label: '交叉营销日报', default: '交叉营销日报' },
   { key: 'reports', label: '考勤报表', default: '考勤报表' },
   { key: 'access_stats', label: '访问统计', default: '访问统计' },
   { key: 'menu_data', label: '菜单分组·数据管理', default: '数据管理' },

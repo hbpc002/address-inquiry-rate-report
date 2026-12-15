@@ -65,6 +65,15 @@ PERMISSION_REGISTRY = {
             "export": "导出",
         },
     },
+    "cross_marketing_report": {
+        "label": "交叉营销日报",
+        "group": "营销管理",
+        "order": 26,
+        "permissions": {
+            "view": "查看",
+            "export": "导出",
+        },
+    },
     "checkins": {
         "label": "签到记录",
         "group": "考勤管理",
