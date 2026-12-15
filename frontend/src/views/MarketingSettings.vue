@@ -424,7 +424,7 @@
             type="info"
             :closable="false"
             show-icon
-            title="设置交叉营销日报的默认日目标与月目标。用户在日报页面临时调整只影响当前页面，刷新后恢复这里保存的默认值。"
+            title="设置交叉营销日报的默认日目标与转化率。合计完成时序按累计业务办理量 ÷（累计用户数 × 转化率）计算；用户在日报页面临时调整只影响当前页面，刷新后恢复这里保存的默认值。"
             style="margin-bottom: 16px"
           />
           <el-form label-width="100px" style="max-width: 460px">
@@ -438,11 +438,13 @@
                 style="width: 180px"
               />
             </el-form-item>
-            <el-form-item label="默认月目标">
+            <el-form-item label="默认转化率（%）">
               <el-input-number
-                v-model="crossTargets.monthly_target"
+                v-model="crossTargets.conversion_rate"
                 :min="0"
-                :step="1000"
+                :max="100"
+                :step="0.01"
+                :precision="2"
                 :disabled="!canEditCrossTargets"
                 controls-position="right"
                 style="width: 180px"
@@ -454,7 +456,7 @@
                 type="primary"
                 :loading="savingCrossTargets"
                 @click="saveCrossTargets"
-              >保存默认目标</el-button>
+              >保存默认设置</el-button>
               <el-button @click="loadCrossTargets">重置</el-button>
             </el-form-item>
           </el-form>
@@ -564,7 +566,7 @@ const savingProducts = ref(false)
 const savingCrossTargets = ref(false)
 const crossTargets = reactive({
   daily_target: 3287,
-  monthly_target: 90000
+  conversion_rate: 15.21
 })
 const canEditCrossTargets = computed(() => userStore.hasPermission('marketing_settings.edit'))
 
@@ -822,9 +824,9 @@ async function loadCrossTargets() {
   try {
     const res = await api.get('/cross-marketing/targets')
     crossTargets.daily_target = Number(res.data?.daily_target ?? 3287)
-    crossTargets.monthly_target = Number(res.data?.monthly_target ?? 90000)
+    crossTargets.conversion_rate = Number(res.data?.conversion_rate ?? 15.21)
   } catch (e) {
-    ElMessage.error(e.response?.data?.detail || '加载交叉营销目标失败')
+    ElMessage.error(e.response?.data?.detail || '加载交叉营销设置失败')
   }
 }
 
@@ -833,9 +835,9 @@ async function saveCrossTargets() {
   try {
     await api.put('/cross-marketing/targets', {
       daily_target: crossTargets.daily_target,
-      monthly_target: crossTargets.monthly_target
+      conversion_rate: crossTargets.conversion_rate
     })
-    ElMessage.success('交叉营销日报默认目标已保存')
+    ElMessage.success('交叉营销日报默认设置已保存')
     await loadCrossTargets()
   } catch (e) {
     ElMessage.error(e.response?.data?.detail || '保存失败')

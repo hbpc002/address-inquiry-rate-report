@@ -23,7 +23,7 @@ from app.utils.logger import log_operation
 router = APIRouter(prefix="/api/cross-marketing", tags=["交叉营销日报"])
 
 TARGETS_KEY = "cross_marketing_targets"
-DEFAULT_TARGETS = {"daily_target": 3287, "monthly_target": 90000}
+DEFAULT_TARGETS = {"daily_target": 3287, "conversion_rate": 15.21}
 METRIC_FIELDS = [
     "online_direct",
     "package_change",
@@ -48,25 +48,26 @@ COLUMN_TARGETS = {
 
 class TargetsIn(BaseModel):
     daily_target: int = Field(..., ge=0)
-    monthly_target: int = Field(..., ge=0)
+    conversion_rate: float = Field(..., ge=0, le=100)
 
 
-def _get_targets(db: Session) -> Dict[str, int]:
+def _get_targets(db: Session) -> Dict[str, Any]:
     rec = db.query(AppConfig).filter(AppConfig.key == TARGETS_KEY).first()
     data = dict(DEFAULT_TARGETS)
     if rec and rec.value:
         try:
             stored = json.loads(rec.value)
             if isinstance(stored, dict):
-                for key in data:
-                    if stored.get(key) is not None:
-                        data[key] = max(0, int(stored[key]))
+                if stored.get("daily_target") is not None:
+                    data["daily_target"] = max(0, int(stored["daily_target"]))
+                if stored.get("conversion_rate") is not None:
+                    data["conversion_rate"] = max(0.0, min(100.0, float(stored["conversion_rate"])))
         except (TypeError, ValueError, json.JSONDecodeError):
             pass
     return data
 
 
-def _set_targets(db: Session, data: Dict[str, int]):
+def _set_targets(db: Session, data: Dict[str, Any]):
     rec = db.query(AppConfig).filter(AppConfig.key == TARGETS_KEY).first()
     serialized = json.dumps(data, ensure_ascii=False)
     if rec:
@@ -279,10 +280,21 @@ def _month_range(year_month: Optional[str]) -> Tuple[str, date, date]:
     return f"{first.year:04d}-{first.month:02d}", first, last
 
 
-def _completion(value: Optional[int], target: int) -> Optional[float]:
+def _completion(value: Optional[int], target: float) -> Optional[float]:
     if value is None or not target:
         return None
     return round(value / target * 100, 2)
+
+
+def _conversion_completion(
+    business_volume: Optional[int],
+    user_count: Optional[int],
+    conversion_rate: float,
+) -> Optional[float]:
+    if not user_count or not conversion_rate:
+        return None
+    target = user_count * conversion_rate / 100
+    return _completion(business_volume, target)
 
 
 def _daily_delta(record: CrossMarketingDaily, previous: Optional[CrossMarketingDaily]) -> Optional[Dict[str, int]]:
@@ -355,7 +367,11 @@ def _build_report(db: Session, year_month: Optional[str]) -> Dict[str, Any]:
             "imported": True,
             "has_daily": True,
             **{key: int(getattr(latest, key) or 0) for key in METRIC_FIELDS},
-            "completion": _completion(int(latest.business_volume or 0), targets["monthly_target"]),
+            "completion": _conversion_completion(
+                int(latest.business_volume or 0),
+                int(latest.user_count or 0),
+                targets["conversion_rate"],
+            ),
         }
         latest_import_date = latest.report_date.isoformat()
 
@@ -438,10 +454,10 @@ def update_cross_marketing_targets(
     current_user: dict = Depends(get_current_user),
 ):
     require_permission(current_user, "marketing_settings.edit")
-    require_all_scope(current_user, "仅全部数据权限的账号可修改交叉营销目标", "marketing")
+    require_all_scope(current_user, "仅全部数据权限的账号可修改交叉营销设置", "marketing")
     data = {
         "daily_target": int(body.daily_target),
-        "monthly_target": int(body.monthly_target),
+        "conversion_rate": float(body.conversion_rate),
     }
     _set_targets(db, data)
     db.commit()

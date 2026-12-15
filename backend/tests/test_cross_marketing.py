@@ -159,6 +159,7 @@ def test_sample_files_import_and_report_when_present():
     assert day["user_count"] == 19905
     assert data["total"]["business_volume"] == 26948
     assert data["total"]["user_count"] == 300096
+    assert data["total"]["completion"] == 59.04
     assert data["missing_previous_dates"] == ["2026-12-11"]
 
 
@@ -185,7 +186,7 @@ def test_import_and_report_daily_increment():
     assert data["days"][1]["completion"] == 0.76
     assert data["total"]["business_volume"] == 50
     assert data["total"]["user_count"] == 160
-    assert data["total"]["completion"] == 0.06
+    assert data["total"]["completion"] == 205.46
 
 
 def test_reimport_same_date_overwrites():
@@ -215,18 +216,33 @@ def test_missing_previous_day_is_not_treated_as_daily_value():
 def test_targets_can_be_read_and_updated():
     response = client.get("/api/cross-marketing/targets")
     assert response.status_code == 200, response.text
-    assert response.json() == {"daily_target": 3287, "monthly_target": 90000}
+    assert response.json() == {"daily_target": 3287, "conversion_rate": 15.21}
 
     updated = client.put(
         "/api/cross-marketing/targets",
-        json={"daily_target": 4000, "monthly_target": 120000},
+        json={"daily_target": 4000, "conversion_rate": 12.5},
     )
     assert updated.status_code == 200, updated.text
-    assert updated.json() == {"daily_target": 4000, "monthly_target": 120000}
+    assert updated.json() == {"daily_target": 4000, "conversion_rate": 12.5}
     assert client.get("/api/cross-marketing/targets").json() == {
         "daily_target": 4000,
-        "monthly_target": 120000,
+        "conversion_rate": 12.5,
     }
+
+
+def test_total_completion_empty_when_user_count_or_rate_is_zero():
+    assert _import(date(2026, 4, 1), (10, 2, 3, 1, 4, 5, 0)).status_code == 200
+    data = client.get("/api/cross-marketing/report", params={"year_month": "2026-04"}).json()
+    assert data["total"]["completion"] is None
+
+    assert _import(date(2026, 4, 2), (20, 4, 6, 2, 8, 10, 100)).status_code == 200
+    updated = client.put(
+        "/api/cross-marketing/targets",
+        json={"daily_target": 3287, "conversion_rate": 0},
+    )
+    assert updated.status_code == 200, updated.text
+    data = client.get("/api/cross-marketing/report", params={"year_month": "2026-04"}).json()
+    assert data["total"]["completion"] is None
 
 
 def test_report_export_contains_daily_and_total():
@@ -237,3 +253,4 @@ def test_report_export_contains_daily_and_total():
     assert "2026-03-01" in text
     assert "合计" in text
     assert "0.76%" in text
+    assert "164.37%" in text

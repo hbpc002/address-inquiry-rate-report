@@ -1265,6 +1265,7 @@ def get_default_permissions(role_name):
 | v1.15 | 2026-11-11 | 营销设置按数据源分 Tab，新增宽带独立组织机构规则、继承规则展示与工号兜底规则 |
 | v1.16 | 2026-11-11 | 行分类规则新增“其他（兜底）”匹配方式，具体规则未命中后归入指定现有行 |
 | v1.17 | 2026-12-15 | 新增交叉营销日报导入与报表、日/月目标完成时序、营销设置默认目标及角色权限 |
+| v1.18 | 2026-12-15 | 交叉营销合计完成时序改为按累计用户数与默认转化率计算，默认转化率 15.21% |
 
 ---
 
@@ -1358,7 +1359,7 @@ def get_default_permissions(role_name):
 | 开口率报表 | `/marketing-opening-report` | `marketing_opening_report.view` / `marketing_opening_report.export` | 按员工、班组、班级、日期汇总总开口率及 O-X 十列分产品开口量 |
 | 总体营销 | `/marketing-overall` | `marketing_overall.view` / `marketing_overall.export` | 固定 9 列总体营销表、重点业务产品统计表及带样式 Excel 导出 |
 | 交叉营销日报 | `/cross-marketing-report` | `cross_marketing_report.view` / `cross_marketing_report.export` | 导入全省汇总日报，按日展示业务办理量、用户数与目标完成时序 |
-| 营销设置 | `/marketing-settings` | `marketing_settings.view` / `marketing_settings.edit` | 按数据源配置行分类规则、宽带组织机构与工号兜底规则、重点业务产品配置、交叉营销默认目标 |
+| 营销设置 | `/marketing-settings` | `marketing_settings.view` / `marketing_settings.edit` | 按数据源配置行分类规则、宽带组织机构与工号兜底规则、重点业务产品配置、交叉营销默认日目标与转化率 |
 
 ### 16.2 明细导入规则
 
@@ -1444,8 +1445,9 @@ def get_default_permissions(role_name):
   - 业务办理量 = 上述 6 项之和
   - 用户数 = 通报指标 → 用户量 → 来话
 - 源数据为月初至统计日的累计值；日报按“前一日累计”做差得到当日增量。缺前一日数据时该日增量留空，合计取当月最新累计。
-- 默认日目标 `3287`、月目标 `90000` 保存在 `app_configs` 的 `cross_marketing_targets`。管理员可在“营销设置 → 交叉营销日报”页签修改默认值；日报页可临时调整，刷新后恢复默认。
-- 完成时序 = 业务办理量 ÷ 目标 × 100%；每日使用日目标，合计行使用月目标。
+- 默认日目标 `3287`、转化率 `15.21%` 保存在 `app_configs` 的 `cross_marketing_targets`。管理员可在“营销设置 → 交叉营销日报”页签修改默认值；日报页可临时调整，刷新后恢复默认。
+- 每日完成时序 = 当日业务办理量 ÷ 日目标 × 100%。
+- 合计完成时序 = 累计业务办理量 ÷（累计用户数 × 转化率）× 100%；累计值取当月最新导入日期，用户数或转化率为 0 时显示 `/`。
 
 ### 16.9 主要 API
 
@@ -1478,4 +1480,4 @@ def get_default_permissions(role_name):
 | POST | `/api/cross-marketing/import` | 导入交叉营销日报（地市=合计、受理渠道=合计） |
 | GET | `/api/cross-marketing/report` | 交叉营销日报按月汇总，返回 31 天日增、合计和完成时序 |
 | GET | `/api/cross-marketing/report/export` | 交叉营销日报 CSV 导出 |
-| GET/PUT | `/api/cross-marketing/targets` | 读取/保存交叉营销默认日目标与月目标 |
+| GET/PUT | `/api/cross-marketing/targets` | 读取/保存交叉营销默认日目标与转化率 |

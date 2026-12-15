@@ -40,18 +40,21 @@
           />
         </div>
         <div class="target-item">
-          <span class="target-label">月目标</span>
+          <span class="target-label">转化率</span>
           <el-input-number
-            v-model="targets.monthly_target"
+            v-model="targets.conversion_rate"
             :min="0"
-            :step="1000"
+            :max="100"
+            :step="0.01"
+            :precision="2"
             controls-position="right"
             style="width: 160px"
           />
+          <span class="target-unit">%</span>
         </div>
         <el-button @click="resetTargets">恢复默认</el-button>
         <span class="target-hint">
-          默认：日 {{ defaultTargets.daily_target }} / 月 {{ defaultTargets.monthly_target }}
+          默认：日 {{ defaultTargets.daily_target }} / 转化率 {{ defaultTargets.conversion_rate }}%
         </span>
       </div>
 
@@ -101,7 +104,7 @@
 
       <div class="table-footer">
         <span>最新导入日期：{{ report.latest_import_date || '暂无' }}</span>
-        <span>源数据口径：地市=合计、受理渠道=合计、客服发展量合计</span>
+        <span>合计完成时序 = 累计业务办理量 ÷（累计用户数 × 转化率）</span>
       </div>
     </el-card>
   </div>
@@ -145,20 +148,20 @@ function tableRowClassName({ row }) {
 function applyTargets(values) {
   const merged = {
     daily_target: Number(values?.daily_target ?? CROSS_MARKETING_DEFAULT_TARGETS.daily_target),
-    monthly_target: Number(values?.monthly_target ?? CROSS_MARKETING_DEFAULT_TARGETS.monthly_target)
+    conversion_rate: Number(values?.conversion_rate ?? CROSS_MARKETING_DEFAULT_TARGETS.conversion_rate)
   }
   defaultTargets.daily_target = merged.daily_target
-  defaultTargets.monthly_target = merged.monthly_target
+  defaultTargets.conversion_rate = merged.conversion_rate
   if (!targetsInitialized.value) {
     targets.daily_target = merged.daily_target
-    targets.monthly_target = merged.monthly_target
+    targets.conversion_rate = merged.conversion_rate
     targetsInitialized.value = true
   }
 }
 
 function resetTargets() {
   targets.daily_target = defaultTargets.daily_target
-  targets.monthly_target = defaultTargets.monthly_target
+  targets.conversion_rate = defaultTargets.conversion_rate
 }
 
 async function loadData() {
@@ -209,7 +212,8 @@ onMounted(loadData)
   align-items: center;
   gap: 10px;
 }
-.target-label {
+.target-label,
+.target-unit {
   color: #606266;
   white-space: nowrap;
 }

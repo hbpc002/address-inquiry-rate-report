@@ -139,7 +139,7 @@ TABLE_CATALOG = [
             "source_filename", "import_batch", "created_at", "updated_at",
         ],
         "purpose": "交叉营销日报全省汇总，按统计日期保存源文件的月累计值。",
-        "notes": "report_date 唯一；源表只取地市名称=合计且受理渠道=合计的汇总行；online_direct 取客服发展量合计-叠加包；business_volume 为前六项之和；user_count 取通报指标-用户量-来话；日报页按前一日累计差计算当日增量。",
+        "notes": "report_date 唯一；源表只取地市名称=合计且受理渠道=合计的汇总行；online_direct 取客服发展量合计-叠加包；business_volume 为前六项之和；user_count 取通报指标-用户量-来话；日报页按前一日累计差计算当日增量；合计完成时序按累计用户数与转化率计算。",
         "scenarios": "交叉营销日报、日增量、业务办理量与用户数趋势、目标完成时序。",
     },
     {

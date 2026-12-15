@@ -1,6 +1,6 @@
 export const CROSS_MARKETING_DEFAULT_TARGETS = {
   daily_target: 3287,
-  monthly_target: 90000
+  conversion_rate: 15.21
 }
 
 export const CROSS_MARKETING_METRIC_COLUMNS = [
@@ -25,6 +25,11 @@ export function calculateCompletion(value, target) {
   return Math.round((numericValue / numericTarget) * 10000) / 100
 }
 
+export function calculateTotalCompletion(value, userCount, conversionRate) {
+  const target = Number(userCount) * Number(conversionRate) / 100
+  return calculateCompletion(value, target)
+}
+
 export function formatCompletion(value) {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return '/'
   return `${Number(value).toFixed(2)}%`
@@ -38,7 +43,7 @@ export function formatMetric(value) {
 
 export function buildCrossMarketingTable(report, targets = CROSS_MARKETING_DEFAULT_TARGETS) {
   const dailyTarget = targets?.daily_target ?? CROSS_MARKETING_DEFAULT_TARGETS.daily_target
-  const monthlyTarget = targets?.monthly_target ?? CROSS_MARKETING_DEFAULT_TARGETS.monthly_target
+  const conversionRate = targets?.conversion_rate ?? CROSS_MARKETING_DEFAULT_TARGETS.conversion_rate
   const days = (report?.days || []).map((row) => ({
     ...row,
     is_total: false,
@@ -51,7 +56,11 @@ export function buildCrossMarketingTable(report, targets = CROSS_MARKETING_DEFAU
     is_total: true,
     completion: totalSource.imported === false
       ? null
-      : calculateCompletion(totalSource.business_volume, monthlyTarget)
+      : calculateTotalCompletion(
+        totalSource.business_volume,
+        totalSource.user_count,
+        conversionRate
+      )
   }
   return [...days, total]
 }
