@@ -75,6 +75,7 @@ const stubs = {
     template: '<div class="el-alert">{{ title }}</div>'
   },
   'el-link': { template: '<a><slot /></a>' },
+  'el-avatar': { template: '<span class="el-avatar"><slot /></span>' },
   'el-dialog': slotStub
 }
 
@@ -93,12 +94,47 @@ function mockGet() {
     if (url === '/visits/stats') {
       return Promise.resolve({
         data: {
+          total_visits: 12,
+          unique_users: 2,
+          avg_visits_per_user: 6,
+          avg_duration_seconds: 90,
+          page_count: 3,
+          previous: {
+            total_visits: 10,
+            unique_users: 2,
+            avg_duration_seconds: 80,
+            page_count: 2
+          },
+          trend_granularity: 'day',
+          trend: [
+            { bucket: '2026-12-06', visits: 5, unique_users: 1, duration_seconds: 60, page_count: 2 },
+            { bucket: '2026-12-07', visits: 7, unique_users: 2, duration_seconds: 120, page_count: 3 }
+          ],
           top_pages: [],
           top_users: [],
           top_duration_users: [],
           tab_distribution: [],
           role_distribution: [],
           daily_trend: []
+        }
+      })
+    }
+    if (url === '/visits/user-summary') {
+      return Promise.resolve({
+        data: {
+          items: [
+            {
+              user_id: 1,
+              username: 'admin',
+              display_name: '管理员',
+              system_role: 'admin',
+              visits: 3,
+              total_duration_seconds: 90,
+              last_at: '2026-12-07T10:00:00',
+              top_page: { page_key: 'Reports', page_title: '考勤报表', tab_key: 'daily', tab_title: '日报表' }
+            }
+          ],
+          total: 1
         }
       })
     }
@@ -207,5 +243,45 @@ describe('AccessStats 权限细分显隐', () => {
     await flushPromises()
     recordCalls = api.get.mock.calls.filter(([url]) => url === '/visits/records')
     expect(recordCalls.at(-1)[1].params.page_key).toBeUndefined()
+  })
+
+  it('渲染 KPI 与趋势，并按粒度重新统计', async () => {
+    allowed.add('access_stats.view')
+    allowed.add('access_stats.view_records')
+    const wrapper = await mountStats()
+
+    expect(wrapper.text()).toContain('总访问量')
+    expect(wrapper.text()).toContain('访问页面数')
+    expect(wrapper.text()).toContain('活跃用户数')
+    expect(wrapper.text()).toContain('访问趋势')
+    const urls = api.get.mock.calls.map(([url]) => url)
+    expect(urls).toContain('/visits/user-summary')
+
+    wrapper.vm.trendGranularity = 'hour'
+    wrapper.vm.handleTrendGranularityChange()
+    await flushPromises()
+    const statsCalls = api.get.mock.calls.filter(([url]) => url === '/visits/stats')
+    expect(statsCalls.at(-1)[1].params.trend_granularity).toBe('hour')
+
+    wrapper.vm.pageViewMode = 'pie'
+    await flushPromises()
+    expect(
+      wrapper.findAllComponents({ name: 'Echart' }).some(c => c.props('trackKey') === 'access_stats.top_pages_pie')
+    ).toBe(true)
+  })
+
+  it('具备点击权限时展示点击分布环形图并支持切换维度', async () => {
+    allowed.add('access_stats.view')
+    allowed.add('access_stats.view_clicks')
+    const wrapper = await mountStats()
+
+    expect(wrapper.text()).toContain('点击分布')
+    expect(
+      wrapper.findAllComponents({ name: 'Echart' }).some(c => c.props('trackKey') === 'access_stats.click_donut')
+    ).toBe(true)
+
+    wrapper.vm.clickDimension = 'event'
+    await flushPromises()
+    expect(wrapper.text()).toContain('按功能')
   })
 })

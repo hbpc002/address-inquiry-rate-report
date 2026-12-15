@@ -24,6 +24,100 @@ export function toggleFilterValue(current, next) {
   return String(current ?? '') === String(next) ? '' : next
 }
 
+export function formatDelta(current, previous) {
+  if (previous === undefined || previous === null) return null
+  const cur = Number(current) || 0
+  const prev = Number(previous) || 0
+  if (prev === 0) {
+    if (cur === 0) return { pct: 0, direction: 'flat', text: '0%' }
+    return { pct: null, direction: 'up', text: '新增' }
+  }
+  const pct = ((cur - prev) / prev) * 100
+  const direction = pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat'
+  const sign = pct > 0 ? '+' : ''
+  return { pct, direction, text: `${sign}${pct.toFixed(1)}%` }
+}
+
+export function formatBucketLabel(bucket, granularity = 'day') {
+  const text = String(bucket || '')
+  if (granularity === 'day') return text.slice(5, 10)
+  return text.slice(5, 16)
+}
+
+export function buildSparklineOption(values = [], color = '#409EFF') {
+  const data = values.map(value => Number(value) || 0)
+  return {
+    grid: { left: 0, right: 0, top: 2, bottom: 2 },
+    xAxis: { type: 'category', show: false, boundaryGap: false, data: data.map((_, index) => index) },
+    yAxis: { type: 'value', show: false },
+    series: [{
+      type: 'line',
+      smooth: true,
+      showSymbol: false,
+      data,
+      lineStyle: { width: 2, color },
+      areaStyle: { color, opacity: 0.12 }
+    }]
+  }
+}
+
+export function buildTrendOption(trend = [], granularity = 'day') {
+  return {
+    tooltip: { trigger: 'axis' },
+    grid: { left: 40, right: 24, top: 24, bottom: 32 },
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: trend.map(item => formatBucketLabel(item.bucket, granularity))
+    },
+    yAxis: { type: 'value' },
+    series: [{
+      type: 'line',
+      smooth: true,
+      showSymbol: true,
+      symbolSize: 5,
+      data: trend.map(item => item.visits),
+      lineStyle: { width: 2, color: '#409EFF' },
+      itemStyle: { color: '#409EFF' },
+      areaStyle: { opacity: 0.15 }
+    }]
+  }
+}
+
+export function buildDonutOption(rows = [], {
+  nameKey = 'name',
+  valueKey = 'value',
+  centerLabel = '',
+  centerValue = 0
+} = {}) {
+  const data = rows.map(row => ({
+    name: row[nameKey],
+    value: Number(row[valueKey]) || 0
+  }))
+  const total = centerValue || data.reduce((sum, item) => sum + item.value, 0)
+  return {
+    tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+    legend: { orient: 'vertical', right: 0, top: 'middle' },
+    title: {
+      text: String(total),
+      subtext: centerLabel,
+      left: '34%',
+      top: '40%',
+      textAlign: 'center',
+      textStyle: { fontSize: 22, fontWeight: 600 },
+      subtextStyle: { fontSize: 12, color: '#909399' }
+    },
+    series: [{
+      type: 'pie',
+      radius: ['55%', '78%'],
+      center: ['35%', '50%'],
+      avoidLabelOverlap: true,
+      label: { show: false },
+      data
+    }]
+  }
+}
+
 const HEATMAP_METRICS = {
   visits: { field: 'visits', label: '访问次数', unit: '次' },
   duration: { field: 'duration_seconds', label: '停留时长', unit: '' },

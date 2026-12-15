@@ -222,6 +222,126 @@ class TestPageVisits:
         assert export.status_code == 200
         assert "访问人" in export.content.decode("utf-8-sig")
 
+    def test_stats_extended_metrics_and_previous(self):
+        _as(_admin_user)
+        now = datetime.now()
+        today = now.strftime("%Y-%m-%d")
+        yesterday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+
+        first_id = _enter(page_key="employees", page_title="员工管理").json()["id"]
+        _enter(page_key="reports", page_title="考勤报表")
+        old_id = _enter(page_key="reports", page_title="考勤报表").json()["id"]
+
+        db = SessionLocal()
+        try:
+            visit = db.query(PageVisit).filter(PageVisit.id == first_id).first()
+            visit.duration_seconds = 120
+            old = db.query(PageVisit).filter(PageVisit.id == old_id).first()
+            old.enter_at = now - timedelta(days=1)
+            old.last_seen_at = old.enter_at + timedelta(seconds=60)
+            old.leave_at = old.last_seen_at
+            old.duration_seconds = 60
+            db.commit()
+        finally:
+            db.close()
+
+        stats = client.get(
+            "/api/visits/stats",
+            params={"start_time": today, "end_time": today, "trend_granularity": "hour"},
+        ).json()
+        assert stats["total_visits"] == 2
+        assert stats["page_count"] == 2
+        assert stats["trend_granularity"] == "hour"
+        assert sum(item["visits"] for item in stats["trend"]) == 2
+        assert stats["previous"]["total_visits"] == 1
+        assert stats["previous"]["page_count"] == 1
+
+        multi = client.get(
+            "/api/visits/stats",
+            params={"start_time": yesterday, "end_time": today, "trend_granularity": "auto"},
+        ).json()
+        assert multi["trend_granularity"] == "day"
+        assert multi["total_visits"] == 3
+        assert len(multi["trend"]) == 2
+
+        minute = client.get(
+            "/api/visits/stats",
+            params={"start_time": today, "end_time": today, "trend_granularity": "minute"},
+        ).json()
+        assert minute["trend_granularity"] == "minute"
+
+        fallback = client.get(
+            "/api/visits/stats",
+            params={"start_time": yesterday, "end_time": today, "trend_granularity": "minute"},
+        ).json()
+        assert fallback["trend_granularity"] == "hour"
+
+        no_compare = client.get(
+            "/api/visits/stats",
+            params={"start_time": today, "end_time": today, "compare": False},
+        ).json()
+        assert no_compare["previous"] is None
+
+        assert client.get(
+            "/api/visits/stats", params={"trend_granularity": "bogus"}
+        ).status_code == 400
+
+    def test_user_summary_grouping_and_permissions(self):
+        _as(_admin_user)
+        now = datetime.now()
+        today = now.strftime("%Y-%m-%d")
+        admin_id = _enter(page_key="employees", page_title="员工管理").json()["id"]
+        _enter(page_key="reports", page_title="考勤报表")
+        _as(_user_view_all)
+        _enter(page_key="reports", page_title="考勤报表", tab_key="daily", tab_title="日报表")
+
+        db = SessionLocal()
+        try:
+            visit = db.query(PageVisit).filter(PageVisit.id == admin_id).first()
+            visit.duration_seconds = 120
+            db.commit()
+        finally:
+            db.close()
+
+        _as(_admin_user)
+        summary = client.get(
+            "/api/visits/user-summary", params={"start_time": today, "end_time": today}
+        ).json()
+        assert summary["total"] == 2
+        admin_row = next(i for i in summary["items"] if i["user_id"] == 1)
+        leader_row = next(i for i in summary["items"] if i["user_id"] == 2)
+        assert admin_row["visits"] == 2
+        assert admin_row["top_page"]["page_key"] in {"employees", "reports"}
+        assert leader_row["visits"] == 1
+        assert leader_row["top_page"]["page_key"] == "reports"
+        assert leader_row["top_page"]["tab_title"] == "日报表"
+
+        _as(_user_records)
+        own = client.get(
+            "/api/visits/user-summary", params={"start_time": today, "end_time": today}
+        ).json()
+        assert own["total"] == 1
+        assert own["items"][0]["user_id"] == 2
+
+        scoped = {
+            "id": 2,
+            "username": "leader",
+            "display_name": "组长",
+            "role": "leader",
+            "is_system": False,
+            "permissions": '{"access_stats.view": true, "access_stats.view_records": true, "access_stats.view_all": true}',
+            "data_scope_config": json.dumps({"access_stats_pages": ["Reports"]}),
+        }
+        _as(scoped)
+        scoped_rows = client.get(
+            "/api/visits/user-summary", params={"start_time": today, "end_time": today}
+        ).json()
+        assert scoped_rows["total"] == 2
+        assert {i["top_page"]["page_key"] for i in scoped_rows["items"]} == {"reports"}
+
+        _as(_user_view_only)
+        assert client.get("/api/visits/user-summary").status_code == 403
+
     def test_data_scope_requires_view_all(self):
         _as(_admin_user)
         _enter(page_key="employees", page_title="员工管理")

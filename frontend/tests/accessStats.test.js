@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest'
-import { buildHeatmapOption, eventPathLabel, pageDisplayName, toggleFilterValue } from '@/utils/accessStats'
+import {
+  buildDonutOption,
+  buildHeatmapOption,
+  buildSparklineOption,
+  buildTrendOption,
+  eventPathLabel,
+  formatBucketLabel,
+  formatDelta,
+  pageDisplayName,
+  toggleFilterValue
+} from '@/utils/accessStats'
 
 describe('accessStats 展示辅助', () => {
   it('把历史英文页面名按路由映射为中文', () => {
@@ -37,6 +47,51 @@ describe('accessStats 展示辅助', () => {
     expect(toggleFilterValue(1, 1)).toBe('')
     expect(toggleFilterValue(null, undefined)).toBe('')
     expect(toggleFilterValue(null, '')).toBe('')
+  })
+})
+
+describe('accessStats 指标与图表', () => {
+  it('计算环比方向与文案', () => {
+    expect(formatDelta(12, 10)).toEqual({ pct: 20, direction: 'up', text: '+20.0%' })
+    expect(formatDelta(8, 10)).toEqual({ pct: -20, direction: 'down', text: '-20.0%' })
+    expect(formatDelta(10, 10)).toEqual({ pct: 0, direction: 'flat', text: '0.0%' })
+    expect(formatDelta(5, 0)).toEqual({ pct: null, direction: 'up', text: '新增' })
+    expect(formatDelta(0, 0)).toEqual({ pct: 0, direction: 'flat', text: '0%' })
+    expect(formatDelta(5, null)).toBeNull()
+  })
+
+  it('按粒度截取趋势横轴标签', () => {
+    expect(formatBucketLabel('2026-12-07', 'day')).toBe('12-07')
+    expect(formatBucketLabel('2026-12-07 10:00', 'hour')).toBe('12-07 10:00')
+    expect(formatBucketLabel('2026-12-07 10:23', 'minute')).toBe('12-07 10:23')
+  })
+
+  it('生成迷你折线配置', () => {
+    const option = buildSparklineOption([1, 3, 2], '#3b82f6')
+    expect(option.series[0].data).toEqual([1, 3, 2])
+    expect(option.series[0].lineStyle.color).toBe('#3b82f6')
+    expect(option.xAxis.show).toBe(false)
+    expect(option.yAxis.show).toBe(false)
+  })
+
+  it('生成访问趋势折线配置', () => {
+    const option = buildTrendOption([
+      { bucket: '2026-12-07', visits: 5 },
+      { bucket: '2026-12-08', visits: 7 }
+    ], 'day')
+    expect(option.xAxis.data).toEqual(['12-07', '12-08'])
+    expect(option.series[0].data).toEqual([5, 7])
+  })
+
+  it('生成环形图配置并汇总中心数值', () => {
+    const option = buildDonutOption(
+      [{ name: '考勤报表', value: 6 }, { name: '员工管理', value: 4 }],
+      { centerLabel: '总访问量' }
+    )
+    expect(option.series[0].data).toHaveLength(2)
+    expect(option.title.text).toBe('10')
+    expect(option.title.subtext).toBe('总访问量')
+    expect(option.series[0].type).toBe('pie')
   })
 })
 

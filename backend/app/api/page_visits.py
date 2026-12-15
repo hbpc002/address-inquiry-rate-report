@@ -23,6 +23,8 @@ IDLE_TIMEOUT = timedelta(minutes=30)
 MAX_PAGE_SIZE = 200
 MAX_CLICK_BATCH = 200
 MAX_EXPORT_ROWS = 20000
+MAX_TREND_BUCKETS = 1500
+TREND_GRANULARITIES = ("auto", "day", "hour", "minute")
 
 
 class VisitEnterRequest(BaseModel):
@@ -257,6 +259,54 @@ def _apply_click_filters(
 
 def _iso(value: Optional[datetime]) -> Optional[str]:
     return value.isoformat() if value else None
+
+
+def _visit_totals(query) -> dict:
+    total_visits = query.count()
+    unique_users = (
+        query.with_entities(func.count(func.distinct(PageVisit.user_id))).scalar() or 0
+    )
+    avg_duration = (
+        query.with_entities(func.avg(PageVisit.duration_seconds)).scalar() or 0
+    )
+    page_count = (
+        query.with_entities(func.count(func.distinct(PageVisit.page_key))).scalar() or 0
+    )
+    return {
+        "total_visits": total_visits,
+        "unique_users": unique_users,
+        "avg_visits_per_user": round(total_visits / unique_users, 2) if unique_users else 0,
+        "avg_duration_seconds": round(float(avg_duration or 0), 1),
+        "page_count": page_count,
+    }
+
+
+def _resolve_trend_granularity(
+    start_at: Optional[datetime], end_at: Optional[datetime], requested: str
+) -> str:
+    granularity = (requested or "auto").lower()
+    if granularity not in TREND_GRANULARITIES:
+        raise HTTPException(status_code=400, detail="不支持的统计粒度")
+    if not start_at or not end_at:
+        return "day"
+    span_days = (end_at.date() - start_at.date()).days + 1
+    if granularity == "day":
+        return "day"
+    if granularity == "hour":
+        return "hour"
+    if granularity == "minute":
+        return "minute" if span_days <= 1 else "hour"
+    return "hour" if span_days <= 1 else "day"
+
+
+def _trend_bucket_label(bucket: Optional[datetime], granularity: str) -> str:
+    if not bucket:
+        return ""
+    if granularity == "minute":
+        return bucket.strftime("%Y-%m-%d %H:%M")
+    if granularity == "hour":
+        return bucket.strftime("%Y-%m-%d %H:00")
+    return bucket.strftime("%Y-%m-%d")
 
 
 def _visit_dict(visit: PageVisit, now: datetime) -> dict:
@@ -733,6 +783,97 @@ def get_person_activity(
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 
+@router.get("/user-summary")
+def get_user_summary(
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    user_id: Optional[int] = None,
+    system_role: Optional[str] = None,
+    page_key: Optional[str] = None,
+    tab_key: Optional[str] = None,
+    keyword: Optional[str] = None,
+    limit: int = Query(20, ge=1, le=MAX_PAGE_SIZE),
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    _require_access(current_user, "view_records")
+    now = datetime.now()
+    start_at = _parse_dt(start_time)
+    end_at = _parse_dt(end_time, end_of_day=True)
+
+    base = _apply_page_scope(
+        _apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user
+    )
+    base = _apply_visit_filters(
+        base, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
+    )
+
+    duration_expr = _duration_expr(now)
+    user_cols = [
+        PageVisit.user_id,
+        PageVisit.username,
+        PageVisit.display_name,
+        PageVisit.system_role,
+    ]
+    rows = (
+        base.with_entities(
+            *user_cols,
+            func.count(PageVisit.id).label("visits"),
+            func.sum(duration_expr).label("total_duration"),
+            func.max(func.coalesce(PageVisit.leave_at, PageVisit.last_seen_at)).label("last_at"),
+        )
+        .group_by(*user_cols)
+        .order_by(func.count(PageVisit.id).desc())
+        .limit(limit)
+        .all()
+    )
+
+    user_ids = [row.user_id for row in rows]
+    top_pages: dict = {}
+    if user_ids:
+        page_cols = [
+            PageVisit.user_id,
+            PageVisit.page_key,
+            PageVisit.page_title,
+            PageVisit.tab_key,
+            PageVisit.tab_title,
+        ]
+        page_rows = (
+            base.filter(PageVisit.user_id.in_(user_ids))
+            .with_entities(*page_cols, func.count(PageVisit.id).label("visits"))
+            .group_by(*page_cols)
+            .order_by(PageVisit.user_id, func.count(PageVisit.id).desc())
+            .all()
+        )
+        for row in page_rows:
+            top_pages.setdefault(
+                row.user_id,
+                {
+                    "page_key": row.page_key,
+                    "page_title": row.page_title,
+                    "tab_key": row.tab_key,
+                    "tab_title": row.tab_title,
+                    "visits": row.visits,
+                },
+            )
+
+    items = []
+    for row in rows:
+        items.append(
+            {
+                "user_id": row.user_id,
+                "username": row.username,
+                "display_name": row.display_name,
+                "system_role": row.system_role,
+                "visits": row.visits,
+                "total_duration_seconds": int(round(float(row.total_duration or 0))),
+                "last_at": _iso(row.last_at),
+                "top_page": top_pages.get(row.user_id),
+            }
+        )
+    return {"items": items, "total": len(items)}
+
+
 @router.get("/records")
 def get_records(
     page: int = Query(1, ge=1),
@@ -776,6 +917,8 @@ def get_stats(
     page_key: Optional[str] = None,
     tab_key: Optional[str] = None,
     keyword: Optional[str] = None,
+    compare: bool = True,
+    trend_granularity: str = "auto",
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
@@ -789,13 +932,50 @@ def get_stats(
         base, start_at, end_at, user_id, system_role, page_key, tab_key, keyword
     )
 
-    total_visits = base.count()
-    unique_users = (
-        base.with_entities(func.count(func.distinct(PageVisit.user_id))).scalar() or 0
+    totals = _visit_totals(base)
+    total_visits = totals["total_visits"]
+    unique_users = totals["unique_users"]
+    avg_duration = totals["avg_duration_seconds"]
+    page_count = totals["page_count"]
+
+    previous = None
+    if compare and start_at and end_at and end_at >= start_at:
+        span = end_at - start_at
+        prev_end = start_at - timedelta(microseconds=1)
+        prev_start = prev_end - span
+        prev_base = _apply_page_scope(
+            _apply_scope(db.query(PageVisit), PageVisit, current_user), PageVisit, current_user
+        )
+        prev_base = _apply_visit_filters(
+            prev_base, prev_start, prev_end, user_id, system_role, page_key, tab_key, keyword
+        )
+        previous = _visit_totals(prev_base)
+
+    granularity = _resolve_trend_granularity(start_at, end_at, trend_granularity)
+    trend_bucket = func.date_trunc(granularity, PageVisit.enter_at)
+    trend_rows = (
+        base.with_entities(
+            trend_bucket.label("bucket"),
+            func.count(PageVisit.id).label("visits"),
+            func.count(func.distinct(PageVisit.user_id)).label("unique_users"),
+            func.sum(_duration_expr()).label("duration_seconds"),
+            func.count(func.distinct(PageVisit.page_key)).label("page_count"),
+        )
+        .group_by(trend_bucket)
+        .order_by(trend_bucket)
+        .limit(MAX_TREND_BUCKETS)
+        .all()
     )
-    avg_duration = (
-        base.with_entities(func.avg(PageVisit.duration_seconds)).scalar() or 0
-    )
+    trend = [
+        {
+            "bucket": _trend_bucket_label(row.bucket, granularity),
+            "visits": row.visits,
+            "unique_users": row.unique_users,
+            "duration_seconds": int(round(float(row.duration_seconds or 0))),
+            "page_count": row.page_count,
+        }
+        for row in trend_rows
+    ]
 
     top_pages = (
         base.with_entities(
@@ -911,6 +1091,10 @@ def get_stats(
         "unique_users": unique_users,
         "avg_visits_per_user": round(total_visits / unique_users, 2) if unique_users else 0,
         "avg_duration_seconds": round(float(avg_duration or 0), 1),
+        "page_count": page_count,
+        "previous": previous,
+        "trend_granularity": granularity,
+        "trend": trend,
         "top_pages": [
             {
                 "page_key": row.page_key,
