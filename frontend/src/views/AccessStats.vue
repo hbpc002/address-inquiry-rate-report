@@ -2,13 +2,14 @@
   <div class="access-stats">
     <div class="stats-tabs-wrap">
       <div class="quick-date-bar">
-      <el-button-group>
-        <el-button size="small" @click="quickRange(0)">今天</el-button>
-        <el-button size="small" @click="quickYesterday">昨天</el-button>
-        <el-button size="small" @click="quickRange(7)">近7天</el-button>
-        <el-button size="small" @click="quickRange(30)">近30天</el-button>
-        <el-button size="small" @click="quickRange(90)">近90天</el-button>
-        <el-button size="small" @click="quickMonth">本月</el-button>
+        <span class="date-range-label">数据周期：{{ dateRangeLabel }}</span>
+        <el-button-group>
+          <el-button size="small" :type="activeDatePreset === 'today' ? 'primary' : 'default'" @click="quickRange(0)">今天</el-button>
+          <el-button size="small" :type="activeDatePreset === 'yesterday' ? 'primary' : 'default'" @click="quickYesterday">昨天</el-button>
+          <el-button size="small" :type="activeDatePreset === 'last7' ? 'primary' : 'default'" @click="quickRange(7)">近7天</el-button>
+          <el-button size="small" :type="activeDatePreset === 'last30' ? 'primary' : 'default'" @click="quickRange(30)">近30天</el-button>
+          <el-button size="small" :type="activeDatePreset === 'last90' ? 'primary' : 'default'" @click="quickRange(90)">近90天</el-button>
+          <el-button size="small" :type="activeDatePreset === 'month' ? 'primary' : 'default'" @click="quickMonth">本月</el-button>
         </el-button-group>
       </div>
       <el-tabs v-model="activeTab" class="stats-tabs" @tab-change="handleTabChange">
@@ -700,6 +701,42 @@ const tabOptions = computed(() => {
 const hasActiveFilters = computed(() => Boolean(
   filters.page_key || filters.tab_key || filters.user_id != null || filters.event_key
 ))
+
+const datePresets = computed(() => {
+  const now = new Date()
+  const today = formatDate(now)
+  const shift = (days) => {
+    const date = new Date(now)
+    date.setDate(date.getDate() - days)
+    return formatDate(date)
+  }
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
+  return {
+    today: { label: '今天', start: today, end: today },
+    yesterday: { label: '昨天', start: shift(1), end: shift(1) },
+    last7: { label: '近7天', start: shift(7), end: today },
+    last30: { label: '近30天', start: shift(30), end: today },
+    last90: { label: '近90天', start: shift(90), end: today },
+    month: { label: '本月', start: formatDate(monthStart), end: today }
+  }
+})
+
+const activeDatePreset = computed(() => {
+  const [start, end] = filters.dateRange || []
+  if (!start || !end) return ''
+  return Object.keys(datePresets.value).find(key => {
+    const preset = datePresets.value[key]
+    return preset.start === start && preset.end === end
+  }) || ''
+})
+
+const dateRangeLabel = computed(() => {
+  const [start, end] = filters.dateRange || []
+  if (!start || !end) return '未选择'
+  const preset = datePresets.value[activeDatePreset.value]
+  const range = start === end ? start : `${start} 至 ${end}`
+  return preset ? `${preset.label}（${range}）` : range
+})
 
 const activePageLabel = computed(() => {
   const page = pageOptions.value.find(p => p.page_key === filters.page_key) || { page_key: filters.page_key }
@@ -1459,7 +1496,18 @@ onUnmounted(() => {
   height: 40px;
   display: flex;
   align-items: center;
+  gap: 8px;
   z-index: 2;
+}
+.date-range-label {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: #475569;
+  background: #fff;
+  border: 1px solid #dbe7f7;
+  border-radius: 6px;
+  white-space: nowrap;
 }
 .active-filter-bar {
   display: flex;
@@ -1656,14 +1704,16 @@ onUnmounted(() => {
   font-size: 13px;
   padding: 8px 0 0;
 }
-@media (max-width: 1100px) {
-  .overview-grid-main {
-    grid-template-columns: 1fr;
-  }
+@media (max-width: 1280px) {
   .quick-date-bar {
     position: static;
     justify-content: flex-end;
     margin-bottom: 8px;
+  }
+}
+@media (max-width: 1100px) {
+  .overview-grid-main {
+    grid-template-columns: 1fr;
   }
 }
 @media (max-width: 900px) {

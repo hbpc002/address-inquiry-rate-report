@@ -62,8 +62,9 @@ const stubs = {
   'el-input': true,
   'el-date-picker': true,
   'el-button': {
+    props: ['type'],
     emits: ['click'],
-    template: '<button @click="$emit(\'click\')"><slot /></button>'
+    template: '<button :data-type="type" @click="$emit(\'click\')"><slot /></button>'
   },
   'el-tag': { template: '<span class="el-tag"><slot /></span>' },
   'el-statistic': {
@@ -338,20 +339,34 @@ describe('AccessStats 权限细分显隐', () => {
     expect(wrapper.text()).toContain('近日人员访问情况')
   })
 
-  it('快捷日期按钮保留并可触发对应范围查询', async () => {
+  it('快捷日期按钮展示数据周期并高亮当前周期', async () => {
     allowed.add('access_stats.view')
     const wrapper = await mountStats()
+    const buttonByText = (text) => wrapper.findAll('button').find(button => button.text() === text)
 
-    expect(wrapper.text()).toContain('今天')
-    expect(wrapper.text()).toContain('近90天')
-    expect(wrapper.text()).toContain('本月')
+    expect(wrapper.text()).toContain('数据周期：')
+    expect(wrapper.vm.activeDatePreset).toBe('today')
+    expect(wrapper.vm.dateRangeLabel).toBe(`今天（${wrapper.vm.filters.dateRange[0]}）`)
+    expect(buttonByText('今天').attributes('data-type')).toBe('primary')
+    expect(buttonByText('本月').attributes('data-type')).toBe('default')
 
     wrapper.vm.quickMonth()
     await flushPromises()
 
+    expect(wrapper.vm.activeDatePreset).toBe('month')
+    expect(wrapper.vm.dateRangeLabel).toContain('本月')
+    expect(buttonByText('本月').attributes('data-type')).toBe('primary')
+    expect(buttonByText('今天').attributes('data-type')).toBe('default')
+
     const statsCalls = api.get.mock.calls.filter(([url]) => url === '/visits/stats')
     const params = statsCalls.at(-1)[1].params
     expect(params.start_time.endsWith('-01 00:00:00')).toBe(true)
+
+    wrapper.vm.quickYesterday()
+    await flushPromises()
+    expect(wrapper.vm.activeDatePreset).toBe('yesterday')
+    expect(wrapper.vm.dateRangeLabel).toContain('昨天')
+    expect(buttonByText('昨天').attributes('data-type')).toBe('primary')
   })
 
   it('具备点击权限时展示点击分布环形图并支持切换维度', async () => {
