@@ -12,6 +12,32 @@
         </el-button-group>
       </div>
       <el-tabs v-model="activeTab" class="stats-tabs" @tab-change="handleTabChange">
+        <div v-if="hasActiveFilters" class="active-filter-bar">
+          <span class="active-filter-title">当前筛选</span>
+          <el-tag v-if="filters.page_key" size="small" closable @close="clearFilter('page')">
+            页面：{{ activePageLabel }}
+          </el-tag>
+          <el-tag v-if="filters.tab_key" size="small" closable @close="clearFilter('tab')">
+            Tab：{{ activeTabLabel }}
+          </el-tag>
+          <el-tag v-if="filters.user_id != null" size="small" closable @close="clearFilter('user')">
+            人员：{{ activeUserLabel }}
+          </el-tag>
+          <el-tag v-if="filters.event_key" size="small" closable @close="clearFilter('event')">
+            功能：{{ activeEventLabel }}
+          </el-tag>
+          <el-button
+            link
+            type="primary"
+            size="small"
+            data-track-key="access_stats.clear_filters"
+            data-track-label="清除全部筛选"
+            @click="clearAllFilters"
+          >
+            清除全部
+          </el-button>
+          <span class="active-filter-hint">筛选条件会作用于所有页签</span>
+        </div>
         <el-tab-pane label="访问概览" name="overview">
         <el-alert
           v-if="!canViewRecords"
@@ -671,6 +697,35 @@ const tabOptions = computed(() => {
   })
 })
 
+const hasActiveFilters = computed(() => Boolean(
+  filters.page_key || filters.tab_key || filters.user_id != null || filters.event_key
+))
+
+const activePageLabel = computed(() => {
+  const page = pageOptions.value.find(p => p.page_key === filters.page_key) || { page_key: filters.page_key }
+  return pageDisplayName(page)
+})
+
+const activeTabLabel = computed(() => {
+  const tab = tabOptions.value.find(t => t.tab_key === filters.tab_key) ||
+    pageOptions.value.find(p => p.tab_key === filters.tab_key)
+  return tab?.tab_title || filters.tab_key || '-'
+})
+
+const activeUserLabel = computed(() => {
+  const user = userOptions.value.find(u => u.id === filters.user_id)
+  return user ? (user.display_name || user.username) : `用户 #${filters.user_id}`
+})
+
+const activeEventLabel = computed(() => {
+  const event = (clickStats.value.top_events || []).find(item =>
+    item.event_key === filters.event_key &&
+    (!filters.page_key || (item.page_key || '') === filters.page_key) &&
+    (!filters.tab_key || (item.tab_key || '') === filters.tab_key)
+  )
+  return event?.event_label || filters.event_key || '-'
+})
+
 const topEventLabel = computed(() => {
   const top = clickStats.value.top_events?.[0]
   return top ? eventPathLabel(top) : '-'
@@ -1106,6 +1161,28 @@ function handlePersonSelect() {
   loadPersonDetail()
 }
 
+function clearFilter(kind) {
+  if (kind === 'page') {
+    filters.page_key = ''
+    filters.tab_key = ''
+  } else if (kind === 'tab') {
+    filters.tab_key = ''
+  } else if (kind === 'user') {
+    filters.user_id = null
+  } else if (kind === 'event') {
+    filters.event_key = ''
+  }
+  handleQuery()
+}
+
+function clearAllFilters() {
+  filters.page_key = ''
+  filters.tab_key = ''
+  filters.user_id = null
+  filters.event_key = ''
+  handleQuery()
+}
+
 function handleTrendGranularityChange() {
   loadStats()
 }
@@ -1384,6 +1461,27 @@ onUnmounted(() => {
   align-items: center;
   z-index: 2;
 }
+.active-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  background: #eef6ff;
+  border: 1px solid #cfe3ff;
+  border-radius: 8px;
+}
+.active-filter-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1d4ed8;
+}
+.active-filter-hint {
+  margin-left: auto;
+  font-size: 12px;
+  color: #6b7280;
+}
 .card-header {
   display: flex;
   align-items: center;
@@ -1586,6 +1684,10 @@ onUnmounted(() => {
   .quick-date-bar {
     justify-content: flex-start;
     overflow-x: auto;
+  }
+  .active-filter-hint {
+    width: 100%;
+    margin-left: 0;
   }
 }
 </style>

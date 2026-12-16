@@ -251,6 +251,59 @@ describe('AccessStats 权限细分显隐', () => {
     expect(recordCalls.at(-1)[1].params.page_key).toBeUndefined()
   })
 
+  it('筛选生效时显示当前筛选提示，切换页签后仍可见并支持清除', async () => {
+    allowed.add('access_stats.view')
+    allowed.add('access_stats.view_records')
+    const wrapper = await mountStats()
+    const chart = chartByKey(wrapper, 'access_stats.top_pages')
+
+    chart.vm.$emit('click', { data: { page_key: 'Reports', tab_key: 'daily' } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前筛选')
+    expect(wrapper.text()).toContain('页面：')
+    expect(wrapper.text()).toContain('Tab：')
+    expect(wrapper.text()).toContain('筛选条件会作用于所有页签')
+
+    wrapper.vm.handleTabChange('person')
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前筛选')
+
+    wrapper.vm.clearFilter('page')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('当前筛选')
+    const recordCalls = api.get.mock.calls.filter(([url]) => url === '/visits/records')
+    expect(recordCalls.at(-1)[1].params.page_key).toBeUndefined()
+    expect(recordCalls.at(-1)[1].params.tab_key).toBeUndefined()
+  })
+
+  it('清除全部筛选会清空人员与功能条件并重新查询', async () => {
+    allowed.add('access_stats.view')
+    allowed.add('access_stats.view_records')
+    allowed.add('access_stats.view_clicks')
+    const wrapper = await mountStats()
+
+    wrapper.vm.filters.user_id = 1
+    wrapper.vm.filters.page_key = 'Reports'
+    wrapper.vm.filters.tab_key = 'daily'
+    wrapper.vm.filters.event_key = 'export'
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前筛选')
+
+    wrapper.vm.clearAllFilters()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('当前筛选')
+
+    const recordCalls = api.get.mock.calls.filter(([url]) => url === '/visits/records')
+    const recordParams = recordCalls.at(-1)[1].params
+    expect(recordParams.user_id).toBeUndefined()
+    expect(recordParams.page_key).toBeUndefined()
+    expect(recordParams.tab_key).toBeUndefined()
+
+    const clickCalls = api.get.mock.calls.filter(([url]) => url === '/visits/clicks/stats')
+    expect(clickCalls.at(-1)[1].params.event_key).toBeUndefined()
+  })
+
   it('渲染 KPI 与趋势，并按粒度重新统计', async () => {
     allowed.add('access_stats.view')
     allowed.add('access_stats.view_records')
