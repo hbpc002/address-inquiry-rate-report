@@ -52,6 +52,7 @@ def init_db():
     Base.metadata.create_all(bind=engine)
     _migrate_db()
     _ensure_marketing_indexes()
+    _ensure_workload_indexes()
     _init_default_data()
 
 
@@ -351,6 +352,43 @@ def _ensure_marketing_indexes():
                 conn.execute(text(f"SELECT pg_advisory_unlock({lock_key})"))
     except Exception as e:
         print(f"Marketing index migration skipped: {e}")
+
+
+def _ensure_workload_indexes():
+    from sqlalchemy import text
+
+    index_name = "uq_workloads_date_account"
+    lock_key = 1836274035
+    try:
+        with engine.connect() as conn:
+            conn = conn.execution_options(isolation_level="AUTOCOMMIT")
+            conn.execute(text(f"SELECT pg_advisory_lock({lock_key})"))
+            try:
+                conn.execute(text("SET lock_timeout = '10s'"))
+                invalid = conn.execute(text(
+                    "SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+                    "WHERE c.relname = :name AND NOT i.indisvalid"
+                ), {"name": index_name}).first()
+                if invalid:
+                    try:
+                        conn.execute(text(f"DROP INDEX CONCURRENTLY IF EXISTS {index_name}"))
+                    except Exception as e:
+                        print(f"Failed to drop invalid index {index_name}: {e}")
+                        return
+                duplicate = conn.execute(text(
+                    "SELECT 1 FROM workloads GROUP BY date, account HAVING COUNT(*) > 1 LIMIT 1"
+                )).first()
+                if duplicate:
+                    print(f"Skipping unique index {index_name}: duplicate workload rows exist")
+                    return
+                conn.execute(text(
+                    f"CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS {index_name} "
+                    "ON workloads (date, account)"
+                ))
+            finally:
+                conn.execute(text(f"SELECT pg_advisory_unlock({lock_key})"))
+    except Exception as e:
+        print(f"Workload index migration skipped: {e}")
 
 
 def _migrate_legacy_user_departments(db):

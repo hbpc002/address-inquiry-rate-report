@@ -74,7 +74,8 @@ username=rpa_bot&password=******
 - `POST {API_BASE}/api/workloads/import`
 - Content-Type: `multipart/form-data`，字段名固定为 **`file`**
 - 即「客服代表工作量和操作情况统计表」（Sheet_0，第3行为表头），.XLSX/.xlsx 均可
-- 仅有 `workload.upload` 权限即可导入，文件内记录全部导入，并按日期全量覆盖旧数据
+- 仅有 `workload.upload` 权限即可导入；非管理员仅导入热线运营组行并按日期覆盖热线范围内旧数据，管理员可导入全部数据
+- 同一日期、同一账号重复出现时只保留最后一行
 - 权限：需要 `workload.upload`（工作量详单-导入）。若 rpa_bot 用的自定义角色，请在角色管理里勾选该权限
 
 成功响应 200：

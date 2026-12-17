@@ -161,7 +161,7 @@ class TestWorkloadImport:
         resp = client.post("/api/workloads/import", files=data)
         assert resp.status_code == 400
 
-    def test_import_accepts_non_target_dept(self):
+    def test_admin_import_accepts_non_target_dept(self):
         rows = [
             ["20260628", "广西", "NOT_EXIST", "未知人", "9999", "其他部门>>其他组", 1, 1, 3600, 0.5, 5, 900, 180, 100, 2, 90.0, 1, 0, 5, 0],
         ]
@@ -169,11 +169,30 @@ class TestWorkloadImport:
         assert resp.status_code == 200
         assert resp.json()["count"] == 1
 
-    def test_dept_scope_with_upload_permission_can_import(self):
+    def test_dept_scope_import_skips_non_target_dept(self):
         from app.core.security import get_current_user
+        from app.models.employee import Employee
+
+        db = SessionLocal()
+        try:
+            db.add(Employee(
+                emp_no="STTR00001", name="张三", dept=f"{TARGET_DEPT}>>热线运营组", team="热线一组"
+            ))
+            db.add(Workload(
+                date=date(2026, 6, 29), province="广西", account="STTR00001", name="张三", emp_no="1001",
+                team_desc=TEAM_DESC, metrics={"总体-签入次数": 1}, import_batch="old-hotline"
+            ))
+            db.add(Workload(
+                date=date(2026, 6, 29), province="广西", account="OTHER001", name="外部门员工", emp_no="9999",
+                team_desc="其他部门>>其他组", metrics={"总体-签入次数": 8}, import_batch="old-other"
+            ))
+            db.commit()
+        finally:
+            db.close()
 
         rows = [
-            ["20260629", "广西", "OTHER001", "外部门员工", "9999", "其他部门>>其他组", 1, 1, 3600, 0.5, 5, 900, 180, 100, 2, 90.0, 1, 0, 5, 0],
+            ["20260629", "广西", "STTR00001", "张三", "1001", TEAM_DESC, 2, 2, 3600, 0.5, 5, 900, 180, 100, 2, 90.0, 1, 0, 5, 0],
+            ["20260629", "广西", "OTHER001", "外部门员工", "9999", "其他部门>>其他组", 9, 9, 3600, 0.5, 5, 900, 180, 100, 2, 90.0, 1, 0, 5, 0],
         ]
         original = app.dependency_overrides.get(get_current_user)
         app.dependency_overrides[get_current_user] = lambda: {
@@ -195,6 +214,16 @@ class TestWorkloadImport:
             else:
                 app.dependency_overrides.pop(get_current_user, None)
 
+        db = SessionLocal()
+        try:
+            records = db.query(Workload).filter(Workload.date == date(2026, 6, 29)).all()
+            assert len(records) == 2
+            by_account = {record.account: record for record in records}
+            assert by_account["STTR00001"].metrics["总体-签入次数"] == 2
+            assert by_account["OTHER001"].metrics["总体-签入次数"] == 8
+        finally:
+            db.close()
+
     def test_import_replaces_old_records_on_same_date(self):
         rows1 = [
             ["20260628", "广西", "STTR00001", "张三", "1001", TEAM_DESC, 5, 5, 28800, 0.85, 30, 5400, 180, 600, 25, 98.5, 10, 8, 35, 3],
@@ -215,6 +244,24 @@ class TestWorkloadImport:
             records = db.query(Workload).all()
             assert len(records) == 1
             assert records[0].metrics["总体-签入次数"] == 6
+        finally:
+            db.close()
+
+    def test_import_deduplicates_same_date_account(self):
+        rows = [
+            ["20260628", "广西", "STTR00001", "张三", "1001", TEAM_DESC, 5, 5, 28800, 0.85, 30, 5400, 180, 600, 25, 98.5, 10, 8, 35, 3],
+            ["20260628", "广西", "STTR00001", "张三", "1001", "其他部门>>其他组", 6, 6, 30000, 0.90, 35, 6000, 180, 700, 28, 99.0, 12, 10, 40, 5],
+        ]
+        resp = self._upload_xlsx(_make_xlsx(rows))
+        assert resp.status_code == 200
+        assert resp.json()["count"] == 1
+
+        db = SessionLocal()
+        try:
+            records = db.query(Workload).all()
+            assert len(records) == 1
+            assert records[0].metrics["总体-签入次数"] == 6
+            assert records[0].team_desc == "其他部门>>其他组"
         finally:
             db.close()
 

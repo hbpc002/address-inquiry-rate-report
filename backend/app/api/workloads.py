@@ -23,6 +23,7 @@ from app.core.data_scope import (
     apply_legacy_employee_scope,
     apply_legacy_workload_scope,
     build_department_group_context,
+    is_legacy_dept_value,
 )
 
 router = APIRouter(prefix="/api/workloads", tags=["工作量统计"])
@@ -153,7 +154,7 @@ def import_workloads(
     header = df.iloc[2].tolist()
     data_rows = df.iloc[3:]
 
-    new_records = []
+    records_by_key = {}
     dates_set = set()
 
     for idx in range(len(data_rows)):
@@ -176,6 +177,9 @@ def import_workloads(
             name_val = str(row[3]).strip() if pd.notna(row[3]) else ''
             emp_no_val = str(row[4]).strip() if pd.notna(row[4]) else ''
             team_desc_val = str(row[5]).strip() if pd.notna(row[5]) else ''
+
+            if not is_legacy_dept_value(team_desc_val, current_user):
+                continue
 
             metrics = {}
             for col_idx in range(6, len(header)):
@@ -204,7 +208,7 @@ def import_workloads(
                             metrics[col_name] = None
 
             dates_set.add(parsed_date)
-            new_records.append({
+            records_by_key[(parsed_date, account_val)] = {
                 "date": parsed_date,
                 "province": province_val,
                 "account": account_val,
@@ -213,16 +217,17 @@ def import_workloads(
                 "team_desc": team_desc_val,
                 "metrics": metrics,
                 "import_batch": batch,
-            })
+            }
         except Exception:
             continue
 
     if dates_set:
         for d in dates_set:
-            db.query(Workload).filter(
-                Workload.date == d
+            apply_legacy_workload_scope(
+                db.query(Workload).filter(Workload.date == d), current_user
             ).delete(synchronize_session=False)
 
+    new_records = list(records_by_key.values())
     if new_records:
         db.bulk_insert_mappings(Workload, new_records)
 
