@@ -18,7 +18,11 @@ from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user, require_permission
-from app.core.team_identity import effective_dept, effective_team
+from app.core.team_identity import (
+    build_team_leader_map,
+    effective_dept,
+    effective_team,
+)
 from app.core.data_scope import (
     apply_broadband_marketing_scope,
     apply_marketing_scope,
@@ -792,15 +796,7 @@ def _emp_map(db: Session) -> Dict[str, Employee]:
 
 
 def _team_leader_map(emps: Dict[str, Employee]) -> Dict[tuple, str]:
-    leader_names: Dict[tuple, set] = {}
-    for emp in emps.values():
-        if emp.role == "组长" and emp.status == "在职" and (emp.assign_team or emp.team) and emp.name:
-            key = (effective_dept(emp), effective_team(emp))
-            leader_names.setdefault(key, set()).add(emp.name)
-    return {
-        key: "、".join(sorted(names))
-        for key, names in leader_names.items()
-    }
+    return build_team_leader_map(emps.values())
 
 
 def _extract_class(team: Optional[str]) -> str:

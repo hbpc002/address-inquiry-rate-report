@@ -496,6 +496,99 @@ class TestPageVisits:
         assert export.status_code == 200
         assert "点击功能" in export.content.decode("utf-8-sig")
 
+    def test_visit_and_click_payloads_strip_nul(self):
+        _as(_admin_user)
+        enter_res = client.post("/api/visits/enter", json={
+            "session_id": "s1\x00",
+            "page_key": "reports\x00",
+            "page_path": "/reports\x00",
+            "page_title": "考勤报\x00表",
+            "tab_key": "daily\x00",
+            "tab_title": "日报\x00表",
+        })
+        assert enter_res.status_code == 200
+        visit_id = enter_res.json()["id"]
+
+        leave_res = client.post(f"/api/visits/{visit_id}/leave", json={
+            "tab_key": "active\x00",
+            "tab_title": "在职\x00员工",
+        })
+        assert leave_res.status_code == 200
+        heartbeat_res = client.post(f"/api/visits/{visit_id}/heartbeat", json={
+            "tab_key": "heartbeat\x00",
+            "tab_title": "心跳\x00",
+        })
+        assert heartbeat_res.status_code == 200
+        tab_res = client.post(f"/api/visits/{visit_id}/tab", json={
+            "tab_key": "tab\x00",
+            "tab_title": "页签\x00",
+        })
+        assert tab_res.status_code == 200
+
+        clicks_res = client.post("/api/visits/clicks", json={"events": [
+            {
+                "session_id": "s1\x00",
+                "visit_id": visit_id,
+                "page_key": "reports\x00",
+                "page_path": "/reports\x00",
+                "page_title": "考勤报\x00表",
+                "tab_key": "daily\x00",
+                "tab_title": "日报\x00表",
+                "event_key": "reports\x00.export",
+                "event_label": "导出\x00",
+                "event_context": {
+                    "row\x00": "E\x001",
+                    "nested": ["\x00值", {"deep": "a\x00b"}],
+                    "keep": "x\u0001y",
+                },
+                "event_type": "click\x00",
+            },
+            {
+                "session_id": "s1",
+                "visit_id": visit_id,
+                "page_key": "reports",
+                "event_key": "\x00",
+                "event_label": "忽略",
+            },
+        ]})
+        assert clicks_res.status_code == 200
+        assert clicks_res.json()["inserted"] == 1
+
+        db = SessionLocal()
+        try:
+            visit = db.query(PageVisit).filter(PageVisit.id == visit_id).first()
+            assert visit.session_id == "s1"
+            assert visit.page_key == "reports"
+            assert visit.page_path == "/reports"
+            assert visit.page_title == "考勤报表"
+            assert visit.tab_key == "tab"
+            assert visit.tab_title == "页签"
+            assert visit.username == "admin"
+            assert visit.display_name == "管理员"
+            assert visit.system_role == "admin"
+
+            clicks = db.query(ClickEvent).all()
+            assert len(clicks) == 1
+            click = clicks[0]
+            assert click.session_id == "s1"
+            assert click.page_key == "reports"
+            assert click.page_path == "/reports"
+            assert click.page_title == "考勤报表"
+            assert click.tab_key == "daily"
+            assert click.tab_title == "日报表"
+            assert click.event_key == "reports.export"
+            assert click.event_label == "导出"
+            assert click.event_type == "click"
+            assert click.username == "admin"
+            assert click.event_context == {
+                "row": "E1",
+                "nested": ["值", {"deep": "ab"}],
+                "keep": "x\u0001y",
+            }
+            assert "\x00" not in json.dumps(click.event_context, ensure_ascii=False)
+        finally:
+            db.close()
+
     def test_active_activity_and_person_activity(self):
         _as(_admin_user)
         now = datetime.now()

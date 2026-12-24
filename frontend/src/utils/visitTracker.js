@@ -5,6 +5,27 @@ const HEARTBEAT_MS = 30000
 const FLUSH_MS = 5000
 const MAX_BUFFER = 20
 
+function stripNul(value) {
+  return typeof value === 'string' ? value.replace(/\u0000/g, '') : value
+}
+
+function sanitizeValue(value, seen = new WeakSet()) {
+  if (typeof value === 'string') return stripNul(value)
+  if (value === null || typeof value !== 'object') return value
+  if (seen.has(value)) return null
+  seen.add(value)
+  try {
+    if (Array.isArray(value)) return value.map(item => sanitizeValue(item, seen))
+    const result = {}
+    for (const [key, item] of Object.entries(value)) {
+      result[stripNul(String(key))] = sanitizeValue(item, seen)
+    }
+    return result
+  } finally {
+    seen.delete(value)
+  }
+}
+
 function createSessionId() {
   try {
     if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -19,6 +40,13 @@ function createSessionId() {
 function getSessionId() {
   try {
     let value = sessionStorage.getItem(SESSION_KEY)
+    if (value) {
+      const cleaned = stripNul(value)
+      if (cleaned !== value) {
+        value = cleaned
+        sessionStorage.setItem(SESSION_KEY, value)
+      }
+    }
     if (!value) {
       value = createSessionId()
       sessionStorage.setItem(SESSION_KEY, value)
@@ -30,16 +58,16 @@ function getSessionId() {
 }
 
 function normalizeText(value) {
-  return String(value || '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  return stripNul(String(value || '')).replace(/\s+/g, ' ').trim().slice(0, 80)
 }
 
 function parseContext(raw) {
   if (raw == null || raw === '') return null
-  if (typeof raw === 'object') return raw
+  if (typeof raw === 'object') return sanitizeValue(raw)
   try {
-    return JSON.parse(raw)
+    return sanitizeValue(JSON.parse(raw))
   } catch {
-    return String(raw)
+    return stripNul(String(raw))
   }
 }
 
@@ -75,7 +103,7 @@ class VisitTracker {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {})
       },
-      body: JSON.stringify(body)
+      body: JSON.stringify(sanitizeValue(body))
     })
     if (!res.ok) {
       throw new Error(`visit tracker request failed: ${res.status}`)
@@ -290,20 +318,21 @@ class VisitTracker {
   }
 
   trackClick(detail = {}) {
-    if (!detail.eventKey) return
+    const eventKey = stripNul(String(detail.eventKey || '')).slice(0, 200)
+    if (!eventKey) return
     const page = this.current
     const event = {
       session_id: getSessionId(),
       visit_id: page?.id || null,
-      page_key: page?.pageKey || this.routeInfo?.pageKey || null,
-      page_path: page?.pagePath || this.routeInfo?.pagePath || null,
-      page_title: page?.pageTitle || this.routeInfo?.pageTitle || null,
-      tab_key: page?.tabKey || null,
-      tab_title: page?.tabTitle || null,
-      event_key: String(detail.eventKey).slice(0, 200),
-      event_label: normalizeText(detail.eventLabel || detail.eventKey),
-      event_context: detail.eventContext ?? null,
-      event_type: detail.eventType || 'click'
+      page_key: stripNul(page?.pageKey || this.routeInfo?.pageKey || null),
+      page_path: stripNul(page?.pagePath || this.routeInfo?.pagePath || null),
+      page_title: stripNul(page?.pageTitle || this.routeInfo?.pageTitle || null),
+      tab_key: stripNul(page?.tabKey || null),
+      tab_title: stripNul(page?.tabTitle || null),
+      event_key: eventKey,
+      event_label: normalizeText(detail.eventLabel || eventKey),
+      event_context: sanitizeValue(detail.eventContext ?? null),
+      event_type: stripNul(detail.eventType || 'click')
     }
     this.clickBuffer.push(event)
     if (this.clickBuffer.length >= MAX_BUFFER) {

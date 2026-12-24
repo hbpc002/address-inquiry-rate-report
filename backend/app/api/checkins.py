@@ -23,6 +23,7 @@ from app.core.data_scope import (
     ensure_legacy_employee,
 )
 from app.core.team_identity import (
+    build_team_leader_map,
     effective_dept,
     effective_dept_expr,
     effective_team,
@@ -431,6 +432,11 @@ def get_checkin_report(
     training_map = {emp_no: int(total) for emp_no, total in training_stats}
 
     _, resolve_dept_group = build_department_group_context(db)
+    leader_map = build_team_leader_map(
+        apply_legacy_employee_scope(
+            db.query(Employee).filter(Employee.status == "在职"), current_user
+        ).all()
+    )
     emp_stats = {}
     attendance_days = {}
     for c in checkins:
@@ -443,12 +449,14 @@ def get_checkin_report(
             emp = db.query(Employee).filter(Employee.emp_no == key).first()
             sched_agg = schedule_agg_map.get(key, {})
             effective_dept_value = effective_dept(emp) if emp else (c.dept or '')
+            effective_team_value = effective_team(emp) if emp else ''
             emp_stats[key] = {
                 "emp_no": c.emp_no,
                 "name": c.name,
                 "dept": effective_dept_value,
                 "dept_group": resolve_dept_group(effective_dept_value),
-                "team": effective_team(emp) if emp else '',
+                "team": effective_team_value,
+                "leader": leader_map.get((effective_dept_value, effective_team_value), ""),
                 "checkin_count": 0,
                 "total_hours": 0.0,
                 "scheduled_hours": scheduled_map.get(key, 0),

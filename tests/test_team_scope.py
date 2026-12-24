@@ -389,6 +389,7 @@ def test_reports_and_leaders_use_effective_assignment():
         assert [item["account"] for item in workload_items] == ["C002"]
         assert workload_items[0]["dept"] == dept_c
         assert workload_items[0]["team_desc"] == team_c
+        assert workload_items[0]["leader"] == "C组长"
 
         checkin_res = client.get(
             "/api/checkins/report",
@@ -400,6 +401,7 @@ def test_reports_and_leaders_use_effective_assignment():
         assert [item["emp_no"] for item in checkin_items] == ["C002"]
         assert checkin_items[0]["dept"] == dept_c
         assert checkin_items[0]["team"] == team_c
+        assert checkin_items[0]["leader"] == "C组长"
 
         time_res = client.get(
             "/api/checkins/time-analysis",

@@ -594,11 +594,13 @@ const teamRanking = computed(() => {
         total_call_duration_member: 0, total_organize_duration_member: 0,
         total_ticket_count: 0,
         total_sat_numerator: 0, total_sat_denominator: 0,
+        leader: d.leader || '',
         leaders: []
       }
     }
     const t = teamMap[key]
     t.count_all++
+    if (!t.leader && d.leader) t.leader = d.leader
     if (d.role === '组长' && d.name) {
       t.leaders.push(d.name)
     }
@@ -629,7 +631,7 @@ const teamRanking = computed(() => {
         dept_group: data.dept_group,
         team: data.team,
         team_key: data.team_key,
-        leader: data.leaders.filter((v, i, a) => a.indexOf(v) === i).join('、') || teamLeaders.value[data.team_key] || '',
+        leader: data.leaders.filter((v, i, a) => a.indexOf(v) === i).join('、') || data.leader || teamLeaders.value[data.team_key] || '',
         count: data.count_all,
         count_member: data.count_member,
         total_calls: data.total_calls_all,

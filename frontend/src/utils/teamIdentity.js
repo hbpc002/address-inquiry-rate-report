@@ -8,11 +8,11 @@ export function deptShort(dept) {
 }
 
 export function teamKey(dept, team) {
-  return `${dept || ''}${SCOPE_SEPARATOR}${team || ''}`
+  return `${String(dept || '').trim()}${SCOPE_SEPARATOR}${String(team || '').trim()}`
 }
 
 export function classKey(dept, className) {
-  return `${dept || ''}${SCOPE_SEPARATOR}${className || ''}`
+  return `${String(dept || '').trim()}${SCOPE_SEPARATOR}${String(className || '').trim()}`
 }
 
 function decorateScopedItems(items, nameKey, keyField, labelField, buildKey, { alwaysShowDept = false } = {}) {

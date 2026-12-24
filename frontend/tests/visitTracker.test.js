@@ -78,6 +78,56 @@ describe('visitTracker', () => {
     expect(body.events[0].event_context).toEqual({ row: 'E001' })
   })
 
+  it('点击上报前递归清除 NUL，并跳过清洗后为空的事件标识', async () => {
+    const fetchMock = mockFetch()
+    visitTracker.current = {
+      id: 5,
+      sessionId: 's1',
+      pageKey: 'Reports\u0000',
+      pagePath: '/reports\u0000',
+      pageTitle: '考勤报表\u0000',
+      tabKey: 'daily\u0000',
+      tabTitle: '日报表\u0000'
+    }
+
+    visitTracker.trackClick({
+      eventKey: '\u0000',
+      eventLabel: '忽略',
+      eventContext: { ignored: true }
+    })
+    expect(visitTracker.clickBuffer).toHaveLength(0)
+
+    visitTracker.trackClick({
+      eventKey: 'reports\u0000.export',
+      eventLabel: '导出\u0000',
+      eventContext: {
+        'row\u0000': 'E\u0000001',
+        nested: ['\u0000值', { deep: 'a\u0000b' }],
+        keep: 'x\u0001y'
+      }
+    })
+    expect(visitTracker.clickBuffer).toHaveLength(1)
+    expect(JSON.stringify(visitTracker.clickBuffer)).not.toContain('\u0000')
+
+    visitTracker.flushClicks(false)
+    const [url, options] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/visits/clicks')
+    expect(options.body).not.toContain('\u0000')
+    const event = JSON.parse(options.body).events[0]
+    expect(event.page_key).toBe('Reports')
+    expect(event.page_path).toBe('/reports')
+    expect(event.page_title).toBe('考勤报表')
+    expect(event.tab_key).toBe('daily')
+    expect(event.tab_title).toBe('日报表')
+    expect(event.event_key).toBe('reports.export')
+    expect(event.event_label).toBe('导出')
+    expect(event.event_context).toEqual({
+      row: 'E001',
+      nested: ['值', { deep: 'ab' }],
+      keep: 'x\u0001y'
+    })
+  })
+
   it('初始 Tab 只更新当前访问记录，不切分', async () => {
     const fetchMock = mockFetch()
     visitTracker.current = {

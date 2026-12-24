@@ -45,6 +45,7 @@ class WorkloadReportItem(BaseModel):
     team_desc: str
     province: str
     role: str = ""
+    leader: str = ""
     date_count: int
     aggregated_metrics: dict[str, Any]
 

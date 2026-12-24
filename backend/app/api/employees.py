@@ -26,6 +26,7 @@ from app.core.data_scope import (
     get_user_scope_paths, is_all_employee_write_scope, is_all_scope,
 )
 from app.core.team_identity import (
+    build_team_leader_map,
     effective_dept,
     effective_dept_expr,
     effective_team,
@@ -325,18 +326,9 @@ def get_team_leaders(
         current_user,
         scope,
     ).all()
-    seen: dict[tuple, set] = {}
-    for emp in employees:
-        if (emp.assign_team or emp.team or "").strip() and emp.name:
-            key = (effective_dept(emp), effective_team(emp))
-            seen.setdefault(key, set()).add(emp.name)
     return [
-        {
-            "dept": dept,
-            "team": team,
-            "leader": "、".join(sorted(names)),
-        }
-        for (dept, team), names in sorted(seen.items())
+        {"dept": dept, "team": team, "leader": leader}
+        for (dept, team), leader in sorted(build_team_leader_map(employees).items())
     ]
 
 

@@ -20,6 +20,7 @@ from app.schemas.workload import (
 )
 from app.core.security import get_current_user, require_permission
 from app.core.team_identity import (
+    build_team_leader_map,
     effective_dept,
     effective_dept_expr,
     effective_team,
@@ -399,6 +400,11 @@ def get_workload_report(
             records = [r for r in records if not emp_tenure_map.get(r.account, False)]
 
     _, resolve_dept_group = build_department_group_context(db)
+    leader_map = build_team_leader_map(
+        apply_legacy_employee_scope(
+            db.query(Employee).filter(Employee.status == "在职"), current_user
+        ).all()
+    )
     emp_agg = {}
     for r in records:
         key = r.account
@@ -491,6 +497,7 @@ def get_workload_report(
             team_desc=data["team_desc"],
             province=data["province"],
             role=data["role"],
+            leader=leader_map.get((data.get("dept", ""), data.get("team_desc", "")), ""),
             date_count=data["date_count"],
             aggregated_metrics=aggregated
         ))

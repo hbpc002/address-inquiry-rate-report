@@ -973,6 +973,7 @@ const teamMetricsRanking = computed(() => {
         dept_group: d.dept_group || '',
         team,
         team_key: key,
+        leader: d.leader || '',
         count: 0,
         total_hours: 0,
         scheduled_hours: 0,
@@ -994,6 +995,7 @@ const teamMetricsRanking = computed(() => {
       }
     }
     const t = teamMap[key]
+    if (!t.leader && d.leader) t.leader = d.leader
     t.count++
     t.total_hours += d.total_hours || 0
     t.scheduled_hours += d.scheduled_hours != null ? d.scheduled_hours : 0
@@ -1031,7 +1033,7 @@ const teamMetricsRanking = computed(() => {
       dept_group: t.dept_group,
       team: t.team,
       team_key: t.team_key,
-      leader: teamLeaders.value[t.team_key] || '',
+      leader: t.leader || teamLeaders.value[t.team_key] || '',
       count: t.count,
       total_hours: t.total_hours,
       scheduled_hours: t.scheduled_hours,

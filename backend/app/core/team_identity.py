@@ -1,4 +1,4 @@
-from typing import Optional, Tuple
+from typing import Iterable, Optional
 
 from sqlalchemy import func
 
@@ -31,6 +31,18 @@ def effective_dept_expr():
         func.trim(Employee.dept),
         "",
     )
+
+
+def build_team_leader_map(employees: Iterable[Optional[Employee]]) -> dict[tuple[str, str], str]:
+    names: dict[tuple[str, str], set[str]] = {}
+    for emp in employees:
+        if not emp or emp.role != "组长" or emp.status != "在职":
+            continue
+        if not (emp.assign_team or emp.team or "").strip() or not emp.name:
+            continue
+        key = (effective_dept(emp), effective_team(emp))
+        names.setdefault(key, set()).add(emp.name)
+    return {key: "、".join(sorted(values)) for key, values in names.items()}
 
 
 def effective_team_expr(default: str = UNASSIGNED_TEAM):

@@ -29,6 +29,39 @@ MAX_TREND_BUCKETS = 1500
 TREND_GRANULARITIES = ("auto", "day", "hour", "minute")
 
 
+def _clean_text(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    return value
+
+
+def _clean_json(value: Any, seen: Optional[set[int]] = None) -> Any:
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, dict):
+        seen = seen if seen is not None else set()
+        if id(value) in seen:
+            return {}
+        seen.add(id(value))
+        try:
+            return {
+                _clean_text(key) if isinstance(key, str) else key: _clean_json(item, seen)
+                for key, item in value.items()
+            }
+        finally:
+            seen.discard(id(value))
+    if isinstance(value, (list, tuple)):
+        seen = seen if seen is not None else set()
+        if id(value) in seen:
+            return []
+        seen.add(id(value))
+        try:
+            return [_clean_json(item, seen) for item in value]
+        finally:
+            seen.discard(id(value))
+    return value
+
+
 class VisitEnterRequest(BaseModel):
     session_id: str
     page_key: str
@@ -93,9 +126,9 @@ def _parse_dt(value: Optional[str], end_of_day: bool = False) -> Optional[dateti
 def _snapshot(current_user: dict) -> dict:
     return {
         "user_id": current_user["id"],
-        "username": current_user.get("username") or "",
-        "display_name": current_user.get("display_name"),
-        "system_role": current_user.get("role"),
+        "username": _clean_text(current_user.get("username") or ""),
+        "display_name": _clean_text(current_user.get("display_name")),
+        "system_role": _clean_text(current_user.get("role")),
     }
 
 
@@ -438,12 +471,13 @@ def enter_page(
     current_user: dict = Depends(get_current_user),
 ):
     now = datetime.now()
+    session_id = _clean_text(body.session_id)
     _close_stale_visits(db, now)
     previous = (
         db.query(PageVisit)
         .filter(
             PageVisit.user_id == current_user["id"],
-            PageVisit.session_id == body.session_id,
+            PageVisit.session_id == session_id,
             PageVisit.leave_at.is_(None),
         )
         .all()
@@ -454,12 +488,12 @@ def enter_page(
 
     snapshot = _snapshot(current_user)
     visit = PageVisit(
-        session_id=body.session_id,
-        page_key=body.page_key,
-        page_path=body.page_path,
-        page_title=body.page_title,
-        tab_key=body.tab_key,
-        tab_title=body.tab_title,
+        session_id=session_id,
+        page_key=_clean_text(body.page_key),
+        page_path=_clean_text(body.page_path),
+        page_title=_clean_text(body.page_title),
+        tab_key=_clean_text(body.tab_key),
+        tab_title=_clean_text(body.tab_title),
         enter_at=now,
         last_seen_at=now,
         duration_seconds=0,
@@ -488,9 +522,9 @@ def leave_page(
     now = datetime.now()
     if body:
         if body.tab_key is not None:
-            visit.tab_key = body.tab_key
+            visit.tab_key = _clean_text(body.tab_key)
         if body.tab_title is not None:
-            visit.tab_title = body.tab_title
+            visit.tab_title = _clean_text(body.tab_title)
     if visit.leave_at is None:
         visit.leave_at = now
         visit.last_seen_at = now
@@ -518,9 +552,9 @@ def heartbeat(
         visit.last_seen_at = now
         if body:
             if body.tab_key is not None:
-                visit.tab_key = body.tab_key
+                visit.tab_key = _clean_text(body.tab_key)
             if body.tab_title is not None:
-                visit.tab_title = body.tab_title
+                visit.tab_title = _clean_text(body.tab_title)
         db.commit()
     return {"id": visit.id, "last_seen_at": _iso(visit.last_seen_at)}
 
@@ -540,9 +574,9 @@ def update_tab(
     if not visit:
         raise HTTPException(status_code=404, detail="访问记录不存在")
     if body.tab_key is not None:
-        visit.tab_key = body.tab_key
+        visit.tab_key = _clean_text(body.tab_key)
     if body.tab_title is not None:
-        visit.tab_title = body.tab_title
+        visit.tab_title = _clean_text(body.tab_title)
     visit.last_seen_at = datetime.now()
     db.commit()
     return {"id": visit.id, "tab_key": visit.tab_key, "tab_title": visit.tab_title}
@@ -573,21 +607,22 @@ def report_clicks(
     now = datetime.now()
     rows = []
     for event in body.events:
-        if not event.event_key:
+        event_key = (_clean_text(event.event_key) or "")[:200]
+        if not event_key:
             continue
         rows.append(
             ClickEvent(
-                session_id=event.session_id,
+                session_id=_clean_text(event.session_id),
                 visit_id=event.visit_id if event.visit_id in valid_visit_ids else None,
-                page_key=event.page_key,
-                page_path=event.page_path,
-                page_title=event.page_title,
-                tab_key=event.tab_key,
-                tab_title=event.tab_title,
-                event_key=event.event_key[:200],
-                event_label=(event.event_label or "")[:200] or None,
-                event_context=event.event_context,
-                event_type=event.event_type or "click",
+                page_key=_clean_text(event.page_key),
+                page_path=_clean_text(event.page_path),
+                page_title=_clean_text(event.page_title),
+                tab_key=_clean_text(event.tab_key),
+                tab_title=_clean_text(event.tab_title),
+                event_key=event_key,
+                event_label=(_clean_text(event.event_label) or "")[:200] or None,
+                event_context=_clean_json(event.event_context),
+                event_type=_clean_text(event.event_type or "click"),
                 event_time=now,
                 **snapshot,
             )
