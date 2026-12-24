@@ -22,6 +22,12 @@ from app.core.data_scope import (
     build_department_group_context,
     ensure_legacy_employee,
 )
+from app.core.team_identity import (
+    effective_dept,
+    effective_dept_expr,
+    effective_team,
+    effective_team_expr,
+)
 from app.utils.logger import log_operation
 
 
@@ -354,24 +360,22 @@ def get_checkin_report(
         query_start = datetime.now().date()
         query_end = query_start
 
-    # Step 2: Query checkins — only employees with valid team from employee table
+    # Step 2: Query checkins — only employees with valid effective team from employee table
+    team_expr = effective_team_expr("")
+    dept_expr = effective_dept_expr()
     query = db.query(Checkin).join(Employee, Checkin.emp_no == Employee.emp_no)
     query = query.filter(
-        Employee.team != '',
+        team_expr != '',
         func.date(Checkin.checkin_time) >= query_start,
         func.date(Checkin.checkin_time) <= query_end
     )
+    if dept:
+        query = query.filter(dept_expr == dept)
+    if team:
+        query = query.filter(team_expr == team)
     query = apply_legacy_checkin_scope(query, current_user)
 
     checkins = query.all()
-
-    if dept:
-        checkins = [c for c in checkins if c.dept == dept]
-
-    if team:
-        emp_nos = db.query(Employee.emp_no).filter(Employee.team == team).all()
-        emp_nos = [e[0] for e in emp_nos]
-        checkins = [c for c in checkins if c.emp_no in emp_nos]
 
     if name:
         checkins = [c for c in checkins if name.lower() in c.name.lower()]
@@ -438,12 +442,13 @@ def get_checkin_report(
         if key not in emp_stats:
             emp = db.query(Employee).filter(Employee.emp_no == key).first()
             sched_agg = schedule_agg_map.get(key, {})
+            effective_dept_value = effective_dept(emp) if emp else (c.dept or '')
             emp_stats[key] = {
                 "emp_no": c.emp_no,
                 "name": c.name,
-                "dept": c.dept,
-                "dept_group": resolve_dept_group(c.dept),
-                "team": emp.team if emp else '',
+                "dept": effective_dept_value,
+                "dept_group": resolve_dept_group(effective_dept_value),
+                "team": effective_team(emp) if emp else '',
                 "checkin_count": 0,
                 "total_hours": 0.0,
                 "scheduled_hours": scheduled_map.get(key, 0),
@@ -629,9 +634,10 @@ def get_time_analysis(
         query_start = datetime.now().date()
         query_end = query_start
 
-    base_filters = [Employee.team != '']
+    team_expr = effective_team_expr("")
+    base_filters = [team_expr != '']
     if team:
-        base_filters.append(Employee.team == team)
+        base_filters.append(team_expr == team)
     if name:
         base_filters.append(Employee.name.ilike(f'%{name}%'))
     if emp_no:
@@ -641,7 +647,7 @@ def get_time_analysis(
     checkin_rows = apply_legacy_employee_scope(
         db.query(
             func.extract('hour', Checkin.checkin_time).label('h'),
-            Employee.team,
+            team_expr,
             func.count(Checkin.id)
         ).join(Employee, Checkin.emp_no == Employee.emp_no).filter(
             *base_filters,
@@ -649,12 +655,12 @@ def get_time_analysis(
             func.date(Checkin.checkin_time) <= query_end
         ),
         current_user,
-    ).group_by('h', Employee.team).all()
+    ).group_by('h', team_expr).all()
 
     checkout_rows = apply_legacy_employee_scope(
         db.query(
             func.extract('hour', Checkin.checkout_time).label('h'),
-            Employee.team,
+            team_expr,
             func.count(Checkin.id)
         ).join(Employee, Checkin.emp_no == Employee.emp_no).filter(
             *base_filters,
@@ -663,7 +669,7 @@ def get_time_analysis(
             func.date(Checkin.checkin_time) <= query_end
         ),
         current_user,
-    ).group_by('h', Employee.team).all()
+    ).group_by('h', team_expr).all()
 
     checkin_hour_counts = {}
     checkin_team_counts = {}
@@ -696,7 +702,7 @@ def get_time_analysis(
     # ---- 2. 班次分布（整体 + 按班组）----
     shift_rows = apply_legacy_employee_scope(
         db.query(
-            Employee.team,
+            team_expr,
             Schedule.shift_name,
             func.count(Schedule.id)
         ).join(Schedule, Schedule.emp_id == Employee.id).filter(
@@ -706,7 +712,7 @@ def get_time_analysis(
             Schedule.schedule_date <= query_end
         ),
         current_user,
-    ).group_by(Employee.team, Schedule.shift_name).all()
+    ).group_by(team_expr, Schedule.shift_name).all()
 
     overall_counter = {}
     by_team_counter = {}
@@ -830,9 +836,10 @@ def get_time_analysis_persons(
         query_start = datetime.now().date()
         query_end = query_start
 
-    base_filters = [Employee.team != '']
+    team_expr = effective_team_expr("")
+    base_filters = [team_expr != '']
     if team:
-        base_filters.append(Employee.team == team)
+        base_filters.append(team_expr == team)
     if name:
         base_filters.append(Employee.name.ilike(f'%{name}%'))
     if emp_no:
@@ -852,7 +859,7 @@ def get_time_analysis_persons(
             items = [{
                 "emp_no": c.emp_no,
                 "name": c.name,
-                "team": e.team,
+                "team": effective_team(e),
                 "time": c.checkin_time.strftime('%H:%M')
             } for c, e in rows]
         else:
@@ -869,7 +876,7 @@ def get_time_analysis_persons(
             items = [{
                 "emp_no": c.emp_no,
                 "name": c.name,
-                "team": e.team,
+                "team": effective_team(e),
                 "time": c.checkout_time.strftime('%H:%M')
             } for c, e in rows]
         items.sort(key=lambda x: x["time"])
@@ -897,7 +904,7 @@ def get_time_analysis_persons(
                 counter[key] = {
                     "emp_no": emp.emp_no,
                     "name": emp.name,
-                    "team": emp.team,
+                    "team": effective_team(emp),
                     "days": 0
                 }
             counter[key]["days"] += cnt
@@ -944,9 +951,11 @@ def get_team_report(
         query_start = datetime.now().date()
         query_end = query_start
 
-    emp_filters = [Employee.team != '']
+    team_expr = effective_team_expr("")
+    dept_expr = effective_dept_expr()
+    emp_filters = [team_expr != '']
     if team:
-        emp_filters.append(Employee.team == team)
+        emp_filters.append(team_expr == team)
     if name:
         emp_filters.append(Employee.name.ilike(f'%{name}%'))
     if emp_no:
@@ -956,8 +965,8 @@ def get_team_report(
         db.query(
             Employee.emp_no,
             Employee.name,
-            Employee.team,
-            Employee.dept,
+            team_expr,
+            dept_expr,
             func.sum(func.coalesce(DailyReport.late_minutes, 0)),
             func.sum(func.coalesce(DailyReport.early_minutes, 0)),
             func.sum(case((DailyReport.late_minutes > 0, 1), else_=0)),
@@ -972,8 +981,8 @@ def get_team_report(
     ).group_by(
         Employee.emp_no,
         Employee.name,
-        Employee.team,
-        Employee.dept
+        team_expr,
+        dept_expr
     ).all()
 
     # 签到次数来自签到表，与汇总报表口径一致
@@ -982,7 +991,7 @@ def get_team_report(
             Employee.emp_no,
             func.count(Checkin.id)
         ).join(Employee, Checkin.emp_no == Employee.emp_no).filter(
-            Employee.team != '',
+            team_expr != '',
             func.date(Checkin.checkin_time) >= query_start,
             func.date(Checkin.checkin_time) <= query_end
         ),
@@ -1155,13 +1164,15 @@ def get_personal_report(
     mid_days = sum(1 for d in daily_stats if d["shift_name"] == "中班")
     night_days = sum(1 for d in daily_stats if d["shift_name"] == "晚班")
 
+    emp_dept = effective_dept(emp)
+    emp_team = effective_team(emp)
     team_avg = {"avg_hours": 0, "avg_checkin_count": 0}
-    if emp.team:
-        team_emps = db.query(Employee.emp_no).filter(
-            Employee.team == emp.team,
-            Employee.emp_no != emp_no
-        ).all()
-        team_emp_nos = [e[0] for e in team_emps]
+    if (emp.assign_team or emp.team or "").strip():
+        peers = db.query(Employee).filter(Employee.emp_no != emp_no).all()
+        team_emp_nos = [
+            e.emp_no for e in peers
+            if effective_dept(e) == emp_dept and effective_team(e) == emp_team
+        ]
         if team_emp_nos:
             team_data = db.query(
                 Checkin.emp_no,
@@ -1187,8 +1198,8 @@ def get_personal_report(
         "emp_info": {
             "emp_no": emp.emp_no,
             "name": emp.name,
-            "team": emp.team or '',
-            "dept": emp.dept or ''
+            "team": emp_team,
+            "dept": emp_dept
         },
         "summary": {
             "total_hours": round(total_hours, 1),
@@ -1247,20 +1258,20 @@ def export_checkin_report(
         query_start = datetime.now().date()
         query_end = query_start
 
+    team_expr = effective_team_expr("")
+    dept_expr = effective_dept_expr()
     query = db.query(Checkin).join(Employee, Checkin.emp_no == Employee.emp_no)
     query = query.filter(
-        Employee.team != '',
+        team_expr != '',
         func.date(Checkin.checkin_time) >= query_start,
         func.date(Checkin.checkin_time) <= query_end
     )
+    if dept:
+        query = query.filter(dept_expr == dept)
+    if team:
+        query = query.filter(team_expr == team)
     query = apply_legacy_checkin_scope(query, current_user)
     checkins = query.all()
-    if dept:
-        checkins = [c for c in checkins if c.dept == dept]
-
-    if team:
-        emp_nos = [e[0] for e in db.query(Employee.emp_no).filter(Employee.team == team).all()]
-        checkins = [c for c in checkins if c.emp_no in emp_nos]
     if name:
         checkins = [c for c in checkins if name.lower() in c.name.lower()]
     if emp_no:
@@ -1283,13 +1294,21 @@ def export_checkin_report(
         scheduled_by_emp_date[(emp_no, sched_date.isoformat())] = float(sched_hours) if sched_hours else 0.0
 
     writer.writerow(["账号", "姓名", "部门", "签入时间", "签出时间", "工作时长(h)", "排班工时(h)", "日期"])
+    emp_dept_map = {}
+    if checkins:
+        emp_dept_map = {
+            emp_no: dept_value
+            for emp_no, dept_value in db.query(Employee.emp_no, dept_expr).filter(
+                Employee.emp_no.in_(list({c.emp_no for c in checkins}))
+            ).all()
+        }
     for c in checkins:
         duration = 0.0
         if c.checkout_time and c.checkin_time:
             duration = round((c.checkout_time - c.checkin_time).total_seconds() / 3600, 1)
         sched_hours = scheduled_by_emp_date.get((c.emp_no, c.checkin_time.date().isoformat() if c.checkin_time else ''), '')
         writer.writerow([
-            c.emp_no, c.name, c.dept or "",
+            c.emp_no, c.name, emp_dept_map.get(c.emp_no, c.dept or ""),
             c.checkin_time.strftime('%Y-%m-%d %H:%M') if c.checkin_time else "",
             c.checkout_time.strftime('%Y-%m-%d %H:%M') if c.checkout_time else "",
             duration,

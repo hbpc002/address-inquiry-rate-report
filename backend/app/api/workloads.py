@@ -19,6 +19,12 @@ from app.schemas.workload import (
     WorkloadReportItem, WorkloadReportResponse
 )
 from app.core.security import get_current_user, require_permission
+from app.core.team_identity import (
+    effective_dept,
+    effective_dept_expr,
+    effective_team,
+    effective_team_expr,
+)
 from app.core.data_scope import (
     apply_legacy_employee_scope,
     apply_legacy_workload_scope,
@@ -123,7 +129,7 @@ def get_workloads(
         emp = db.query(Employee).filter(Employee.emp_no == w.account).first()
         if emp:
             item.name = emp.name or item.name
-            item.team_desc = emp.team or item.team_desc
+            item.team_desc = effective_team(emp)
         response_items.append(item)
 
     return WorkloadListResponse(
@@ -356,17 +362,17 @@ def get_workload_report(
         records = [r for r in records if r.province == province]
     if dept:
         dept_emp_nos = {e[0] for e in db.query(Employee.emp_no).filter(
-            Employee.dept == dept, Employee.status == "在职"
+            effective_dept_expr() == dept, Employee.status == "在职"
         ).all()}
         records = [r for r in records if r.account in dept_emp_nos]
     if team_desc:
         team_emp_nos = {e[0] for e in db.query(Employee.emp_no).filter(
-            Employee.team == team_desc, Employee.status == "在职"
+            effective_team_expr() == team_desc, Employee.status == "在职"
         ).all()}
         records = [r for r in records if r.account in team_emp_nos]
     if team_prefix:
         team_emp_nos = {e[0] for e in db.query(Employee.emp_no).filter(
-            Employee.team.startswith(team_prefix), Employee.status == "在职"
+            effective_team_expr().startswith(team_prefix), Employee.status == "在职"
         ).all()}
         records = [r for r in records if r.account in team_emp_nos]
     if name:
@@ -398,8 +404,8 @@ def get_workload_report(
         key = r.account
         emp = db.query(Employee).filter(Employee.emp_no == r.account).first()
         real_name = emp.name if emp else (r.name or '')
-        real_team = emp.team if emp else (r.team_desc or '')
-        real_dept = (emp.dept or '') if emp else ''
+        real_team = effective_team(emp) if emp else (r.team_desc or '')
+        real_dept = effective_dept(emp) if emp else ''
         real_dept_group = resolve_dept_group(real_dept)
         if key not in emp_agg:
             emp_agg[key] = {
@@ -508,10 +514,10 @@ def get_workload_report(
     provinces = list(set(r.province for r in records if r.province))
     emp_accounts_in_range = list(set(r.account for r in records))
     if emp_accounts_in_range:
-        teams = [row[0] for row in db.query(Employee.team).filter(
+        team_expr = effective_team_expr("")
+        teams = [row[0] for row in db.query(team_expr).filter(
             Employee.emp_no.in_(emp_accounts_in_range),
-            Employee.team.isnot(None),
-            Employee.team != ''
+            team_expr != '',
         ).distinct().all()]
     else:
         teams = []
@@ -644,7 +650,7 @@ def get_team_production(
     team_data = {}
     for r in records:
         emp = emp_map.get(r.account)
-        team = emp.team if emp and emp.team else "未知班组"
+        team = effective_team(emp) if emp else "未知班组"
         if team not in team_data:
             team_data[team] = {"team": team, "emp_count": 0, "call_count": 0, "ticket_count": 0, "outbound_count": 0, "_people": set()}
         m = r.metrics or {}
@@ -790,14 +796,18 @@ def export_workload_report(
     }
     records = [r for r in records if r.account in emp_accounts]
     if dept:
-        dept_emp_nos = {e[0] for e in db.query(Employee.emp_no).filter(Employee.dept == dept, Employee.status == "在职").all()}
+        dept_emp_nos = {e[0] for e in db.query(Employee.emp_no).filter(
+            effective_dept_expr() == dept, Employee.status == "在职"
+        ).all()}
         records = [r for r in records if r.account in dept_emp_nos]
     if team_desc:
-        team_emp_nos = {e[0] for e in db.query(Employee.emp_no).filter(Employee.team == team_desc, Employee.status == "在职").all()}
+        team_emp_nos = {e[0] for e in db.query(Employee.emp_no).filter(
+            effective_team_expr() == team_desc, Employee.status == "在职"
+        ).all()}
         records = [r for r in records if r.account in team_emp_nos]
     if team_prefix:
         team_emp_nos = {e[0] for e in db.query(Employee.emp_no).filter(
-            Employee.team.startswith(team_prefix), Employee.status == "在职"
+            effective_team_expr().startswith(team_prefix), Employee.status == "在职"
         ).all()}
         records = [r for r in records if r.account in team_emp_nos]
     if name:
@@ -834,7 +844,7 @@ def export_workload_report(
         emp = db.query(Employee).filter(Employee.emp_no == r.account).first()
         m = r.metrics or {}
         row = [r.account, emp.name if emp else (r.name or ''), r.emp_no or '',
-               (emp.dept or '') if emp else '', emp.team if emp else (r.team_desc or ''), r.date.isoformat()]
+               effective_dept(emp) if emp else '', effective_team(emp) if emp else (r.team_desc or ''), r.date.isoformat()]
         for field in CORE_METRICS_FIELDS:
             val = m.get(field)
             row.append(val if val is not None else '')

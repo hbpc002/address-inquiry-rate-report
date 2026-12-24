@@ -323,3 +323,98 @@ def test_workload_report_returns_dept_and_filters_by_dept():
     assert items[0]["account"] == "A002"
     assert items[0]["dept"] == DEPT_A
     assert items[0]["dept_group"] == GROUP_A
+
+
+def test_reports_and_leaders_use_effective_assignment():
+    dept_c = f"{TARGET_DEPT}>>C部门"
+    team_c = "有效C班组"
+    db = TestingSessionLocal()
+    db.add_all([
+        Employee(
+            emp_no="C001", name="C组长", team=TEAM, dept=DEPT_B,
+            assign_team=team_c, assign_dept=dept_c, role="组长", status="在职",
+        ),
+        Employee(
+            emp_no="C002", name="C组员", team=TEAM, dept=DEPT_B,
+            assign_team=team_c, assign_dept=dept_c, role="组员", status="在职",
+        ),
+    ])
+    db.add_all([
+        Workload(
+            date=DAY, account="C002", name="C组员", emp_no="C002",
+            team_desc=TEAM, metrics={}, import_batch="test",
+        ),
+        Checkin(
+            emp_no="C002", name="C组员", dept=DEPT_B,
+            checkin_time=datetime(2026, 10, 20, 8, 0),
+            checkout_time=datetime(2026, 10, 20, 18, 0), import_batch="test",
+        ),
+    ])
+    db.commit()
+    try:
+        teams_res = client.get(
+            "/api/employees/teams",
+            params={"include_dept": True, "scope": "legacy"},
+            headers=auth_header(),
+        )
+        assert teams_res.status_code == 200
+        assert (dept_c, team_c) in {
+            (item["dept"], item["team"]) for item in teams_res.json()
+        }
+
+        leaders_res = client.get(
+            "/api/employees/leaders",
+            params={"scope": "legacy"},
+            headers=auth_header(),
+        )
+        assert leaders_res.status_code == 200
+        leader_map = {
+            (item["dept"], item["team"]): item["leader"]
+            for item in leaders_res.json()
+        }
+        assert leader_map[(dept_c, team_c)] == "C组长"
+
+        workload_res = client.get(
+            "/api/workloads/report",
+            params={
+                "start_date": DAY.isoformat(),
+                "end_date": DAY.isoformat(),
+                "dept": dept_c,
+                "team_desc": team_c,
+            },
+            headers=auth_header(),
+        )
+        assert workload_res.status_code == 200
+        workload_items = workload_res.json()["items"]
+        assert [item["account"] for item in workload_items] == ["C002"]
+        assert workload_items[0]["dept"] == dept_c
+        assert workload_items[0]["team_desc"] == team_c
+
+        checkin_res = client.get(
+            "/api/checkins/report",
+            params={"date": DAY.isoformat(), "dept": dept_c, "team": team_c},
+            headers=auth_header(),
+        )
+        assert checkin_res.status_code == 200
+        checkin_items = checkin_res.json()["items"]
+        assert [item["emp_no"] for item in checkin_items] == ["C002"]
+        assert checkin_items[0]["dept"] == dept_c
+        assert checkin_items[0]["team"] == team_c
+
+        time_res = client.get(
+            "/api/checkins/time-analysis",
+            params={"date": DAY.isoformat(), "team": team_c},
+            headers=auth_header(),
+        )
+        assert time_res.status_code == 200
+        hour8 = next(
+            item for item in time_res.json()["hourly"] if item["hour"] == 8
+        )
+        assert hour8["checkin_count"] == 1
+        assert hour8["checkin_teams"] == [{"team": team_c, "count": 1}]
+    finally:
+        db.query(Workload).filter(Workload.account == "C002").delete(synchronize_session=False)
+        db.query(Checkin).filter(Checkin.emp_no == "C002").delete(synchronize_session=False)
+        db.query(Employee).filter(Employee.emp_no.in_(["C001", "C002"])).delete(synchronize_session=False)
+        db.commit()
+        db.close()

@@ -25,6 +25,12 @@ from app.core.data_scope import (
     employee_writable, ensure_dept_writable, ensure_employee_writable,
     get_user_scope_paths, is_all_employee_write_scope, is_all_scope,
 )
+from app.core.team_identity import (
+    effective_dept,
+    effective_dept_expr,
+    effective_team,
+    effective_team_expr,
+)
 from app.utils.logger import log_operation
 
 router = APIRouter(prefix="/api/employees", tags=["员工管理"])
@@ -282,23 +288,25 @@ def get_teams(
     current_user: dict = Depends(get_current_user)
 ):
     require_any_permission(current_user, TEAM_LOOKUP_PERMISSIONS)
+    dept_expr = effective_dept_expr()
+    team_expr = effective_team_expr("")
     if include_dept:
         _, resolve_dept_group = build_department_group_context(db)
         results = _apply_read_scope(
-            db.query(Employee.dept, Employee.team, func.count(Employee.id)).filter(Employee.status == "在职"),
+            db.query(dept_expr, team_expr, func.count(Employee.id)).filter(Employee.status == "在职"),
             current_user,
             scope,
-        ).group_by(Employee.dept, Employee.team).all()
+        ).group_by(dept_expr, team_expr).all()
         return [
             {"dept": r[0] or "", "dept_group": resolve_dept_group(r[0]), "team": r[1], "count": r[2]}
             for r in results
             if r[1]
         ]
     results = _apply_read_scope(
-        db.query(Employee.team, func.count(Employee.id)).filter(Employee.status == "在职"),
+        db.query(team_expr, func.count(Employee.id)).filter(Employee.status == "在职"),
         current_user,
         scope,
-    ).group_by(Employee.team).all()
+    ).group_by(team_expr).all()
     return [{"team": r[0], "count": r[1]} for r in results if r[0]]
 
 
@@ -309,8 +317,8 @@ def get_team_leaders(
     current_user: dict = Depends(get_current_user)
 ):
     require_any_permission(current_user, TEAM_LOOKUP_PERMISSIONS)
-    results = _apply_read_scope(
-        db.query(Employee.dept, Employee.team, Employee.name).filter(
+    employees = _apply_read_scope(
+        db.query(Employee).filter(
             Employee.role == "组长",
             Employee.status == "在职",
         ),
@@ -318,9 +326,10 @@ def get_team_leaders(
         scope,
     ).all()
     seen: dict[tuple, set] = {}
-    for dept, team, name in results:
-        if team and name:
-            seen.setdefault((dept or "", team), set()).add(name)
+    for emp in employees:
+        if (emp.assign_team or emp.team or "").strip() and emp.name:
+            key = (effective_dept(emp), effective_team(emp))
+            seen.setdefault(key, set()).add(emp.name)
     return [
         {
             "dept": dept,
