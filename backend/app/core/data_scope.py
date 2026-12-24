@@ -15,6 +15,7 @@ from app.models.schedule import Schedule
 from app.models.seamless_order import SeamlessOrder
 from app.models.training_record import TrainingRecord
 from app.models.workload import Workload
+from app.core.team_identity import effective_dept_expr
 
 
 ALL_SCOPE = "all"
@@ -118,6 +119,15 @@ def apply_legacy_employee_scope(query, user: dict):
     return query.filter(Employee.id.in_(_legacy_employee_id_select()))
 
 
+def apply_legacy_employee_effective_scope(query, user: dict):
+    if has_legacy_all_scope(user):
+        return query
+    path = get_legacy_dept_path()
+    if not path:
+        return query.filter(false())
+    return query.filter(effective_dept_expr().like(f"{path}%"))
+
+
 def apply_legacy_daily_report_scope(query, user: dict):
     if has_legacy_all_scope(user):
         return query
@@ -204,11 +214,27 @@ def apply_employee_scope(query, user: dict, module: str = "employees"):
     return query.filter(or_(*_path_filters(paths, Employee.dept)))
 
 
+def apply_employee_effective_scope(query, user: dict, module: str = "employees"):
+    if is_all_scope(user, module):
+        return query
+    paths = get_user_scope_paths(user)
+    if not paths:
+        return query.filter(false())
+    return query.filter(or_(*_path_filters(paths, effective_dept_expr())))
+
+
 def apply_employee_dept_scope(query, user: dict):
     paths = get_user_scope_paths(user)
     if not paths:
         return query.filter(false())
     return query.filter(or_(*_path_filters(paths, Employee.dept)))
+
+
+def apply_employee_dept_effective_scope(query, user: dict):
+    paths = get_user_scope_paths(user)
+    if not paths:
+        return query.filter(false())
+    return query.filter(or_(*_path_filters(paths, effective_dept_expr())))
 
 
 def ensure_dept_in_scope(dept: str | None, user: dict, module: str = "employees") -> str:

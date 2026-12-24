@@ -18,6 +18,7 @@ from app.models.attendance_config import AttendanceConfig
 from app.models.training_record import TrainingRecord
 from app.core.data_scope import (
     apply_legacy_checkin_scope,
+    apply_legacy_employee_effective_scope,
     apply_legacy_employee_scope,
     build_department_group_context,
     ensure_legacy_employee,
@@ -433,7 +434,7 @@ def get_checkin_report(
 
     _, resolve_dept_group = build_department_group_context(db)
     leader_map = build_team_leader_map(
-        apply_legacy_employee_scope(
+        apply_legacy_employee_effective_scope(
             db.query(Employee).filter(Employee.status == "在职"), current_user
         ).all()
     )

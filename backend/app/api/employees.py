@@ -19,8 +19,9 @@ from app.schemas.employee import (
 )
 from app.core.security import get_current_user, require_any_permission, require_permission
 from app.core.data_scope import (
-    apply_employee_dept_scope, apply_employee_scope, apply_employee_write_scope,
-    apply_legacy_employee_scope,
+    apply_employee_dept_effective_scope, apply_employee_dept_scope,
+    apply_employee_effective_scope, apply_employee_scope, apply_employee_write_scope,
+    apply_legacy_employee_effective_scope, apply_legacy_employee_scope,
     build_department_group_context,
     employee_writable, ensure_dept_writable, ensure_employee_writable,
     get_user_scope_paths, is_all_employee_write_scope, is_all_scope,
@@ -311,6 +312,19 @@ def get_teams(
     return [{"team": r[0], "count": r[1]} for r in results if r[0]]
 
 
+def _apply_leader_read_scope(query, current_user: dict, scope: Optional[str]):
+    requested = (scope or "").strip().lower()
+    if requested == "all":
+        if not is_all_scope(current_user, "employees"):
+            raise HTTPException(status_code=403, detail="无权查看全部部门员工")
+        return query
+    if requested == "legacy":
+        return apply_legacy_employee_effective_scope(query, current_user)
+    if requested == "dept":
+        return apply_employee_dept_effective_scope(query, current_user)
+    return apply_employee_effective_scope(query, current_user, "employees")
+
+
 @router.get("/leaders", response_model=list)
 def get_team_leaders(
     scope: Optional[str] = None,
@@ -318,7 +332,7 @@ def get_team_leaders(
     current_user: dict = Depends(get_current_user)
 ):
     require_any_permission(current_user, TEAM_LOOKUP_PERMISSIONS)
-    employees = _apply_read_scope(
+    employees = _apply_leader_read_scope(
         db.query(Employee).filter(
             Employee.role == "组长",
             Employee.status == "在职",

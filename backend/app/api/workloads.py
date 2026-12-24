@@ -27,6 +27,7 @@ from app.core.team_identity import (
     effective_team_expr,
 )
 from app.core.data_scope import (
+    apply_legacy_employee_effective_scope,
     apply_legacy_employee_scope,
     apply_legacy_workload_scope,
     build_department_group_context,
@@ -401,7 +402,7 @@ def get_workload_report(
 
     _, resolve_dept_group = build_department_group_context(db)
     leader_map = build_team_leader_map(
-        apply_legacy_employee_scope(
+        apply_legacy_employee_effective_scope(
             db.query(Employee).filter(Employee.status == "在职"), current_user
         ).all()
     )

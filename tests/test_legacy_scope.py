@@ -408,3 +408,68 @@ def test_legacy_import_only_needs_upload_permission_and_replaces_all_scope_data(
         assert records[0].dept == "其他部门"
     finally:
         db.close()
+
+
+def test_dept_user_leaders_follow_effective_dept_scope():
+    db = TestingSessionLocal()
+    db.add_all([
+        Employee(
+            emp_no="LHOTLDR",
+            name="热线有效组长",
+            dept=DEPT_B,
+            team=TEAM_B,
+            assign_dept=DEPT_A,
+            assign_team=TEAM_A,
+            role="组长",
+            status="在职",
+        ),
+        Employee(
+            emp_no="LMKTDR",
+            name="市场部组长",
+            dept=DEPT_B,
+            team=TEAM_B,
+            role="组长",
+            status="在职",
+        ),
+    ])
+    db.commit()
+    try:
+        headers = auth_header(DEPT_TOKEN)
+
+        legacy_leaders = client.get(
+            "/api/employees/leaders", params={"scope": "legacy"}, headers=headers
+        )
+        assert legacy_leaders.status_code == 200
+        legacy_rows = legacy_leaders.json()
+        assert {"dept": DEPT_A, "team": TEAM_A, "leader": "热线有效组长"} in legacy_rows
+        assert all(item["dept"] != DEPT_B for item in legacy_rows)
+
+        dept_leaders = client.get("/api/employees/leaders", headers=headers)
+        assert dept_leaders.status_code == 200
+        dept_rows = dept_leaders.json()
+        assert {"dept": DEPT_B, "team": TEAM_B, "leader": "市场部组长"} in dept_rows
+        assert all(item["leader"] != "热线有效组长" for item in dept_rows)
+
+        workload = client.get(
+            "/api/workloads/report",
+            params={"start_date": DAY.isoformat(), "end_date": DAY.isoformat()},
+            headers=headers,
+        )
+        assert workload.status_code == 200
+        hot_workload = next(item for item in workload.json()["items"] if item["account"] == "HOT001")
+        assert hot_workload["leader"] == "热线有效组长"
+
+        checkins = client.get(
+            "/api/checkins/report",
+            params={"date": DAY.isoformat()},
+            headers=headers,
+        )
+        assert checkins.status_code == 200
+        hot_checkin = next(item for item in checkins.json()["items"] if item["emp_no"] == "HOT001")
+        assert hot_checkin["leader"] == "热线有效组长"
+    finally:
+        db.query(Employee).filter(
+            Employee.emp_no.in_(["LHOTLDR", "LMKTDR"])
+        ).delete(synchronize_session=False)
+        db.commit()
+        db.close()
