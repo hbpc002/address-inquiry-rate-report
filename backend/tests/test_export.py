@@ -11,10 +11,13 @@ from app.models.checkin import Checkin
 from app.models.employee import Employee
 from app.main import app
 from app.core.security import get_current_user
+from app.core.config import settings
 from sqlalchemy import text
 from datetime import datetime, date, timedelta
 import io
 import csv
+
+HOTLINE_DEPT = f"{settings.LEGACY_SCOPE_DEPT_PATH}>>10010热线客服代表"
 
 _admin_user = {
     "id": 1,
@@ -60,9 +63,9 @@ def _clean_tables(db):
 def _create_test_employees(db):
     from app.models.employee import Employee
     emps = [
-        Employee(emp_no="E001", name="张三", team="热线一组", dept="服务部", status="在职"),
-        Employee(emp_no="E002", name="李四", team="热线二组", dept="服务部", status="在职"),
-        Employee(emp_no="E003", name="王五", team="热线一组", dept="服务部", status="在职"),
+        Employee(emp_no="E001", name="张三", team="热线一组", dept=HOTLINE_DEPT, status="在职"),
+        Employee(emp_no="E002", name="李四", team="热线二组", dept=HOTLINE_DEPT, status="在职"),
+        Employee(emp_no="E003", name="王五", team="热线一组", dept=HOTLINE_DEPT, status="在职"),
     ]
     for e in emps:
         db.add(e)
@@ -171,8 +174,8 @@ class TestExportEndpoints:
             _clean_tables(db)
             TARGET_DEPT = "广西分公司>>省中心>>客户服务营销中心>>热线运营组>>10010热线客服代表"
 
-            emp_with_team = Employee(emp_no="E001", name="张三", team="热线一组", dept="服务部", status="在职")
-            emp_no_team = Employee(emp_no="E002", name="李四", team="", dept="服务部", status="在职")
+            emp_with_team = Employee(emp_no="E001", name="张三", team="热线一组", dept=HOTLINE_DEPT, status="在职")
+            emp_no_team = Employee(emp_no="E002", name="李四", team="", dept=HOTLINE_DEPT, status="在职")
             db.add_all([emp_with_team, emp_no_team])
             db.commit()
 

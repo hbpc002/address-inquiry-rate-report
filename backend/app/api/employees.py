@@ -21,6 +21,7 @@ from app.core.security import get_current_user, require_any_permission, require_
 from app.core.data_scope import (
     apply_employee_dept_effective_scope, apply_employee_dept_scope,
     apply_employee_effective_scope, apply_employee_scope, apply_employee_write_scope,
+    apply_hotline_employee_effective_scope,
     apply_legacy_employee_effective_scope, apply_legacy_employee_scope,
     build_department_group_context,
     employee_writable, ensure_dept_writable, ensure_employee_writable,
@@ -66,6 +67,8 @@ def _apply_read_scope(query, current_user: dict, scope: Optional[str]):
         if not is_all_scope(current_user, "employees"):
             raise HTTPException(status_code=403, detail="无权查看全部部门员工")
         return query
+    if requested == "hotline":
+        return apply_hotline_employee_effective_scope(query)
     if requested == "legacy":
         return apply_legacy_employee_scope(query, current_user)
     if requested == "dept":
@@ -318,6 +321,8 @@ def _apply_leader_read_scope(query, current_user: dict, scope: Optional[str]):
         if not is_all_scope(current_user, "employees"):
             raise HTTPException(status_code=403, detail="无权查看全部部门员工")
         return query
+    if requested == "hotline":
+        return apply_hotline_employee_effective_scope(query)
     if requested == "legacy":
         return apply_legacy_employee_effective_scope(query, current_user)
     if requested == "dept":

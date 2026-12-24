@@ -17,11 +17,10 @@ from app.models.work_hour_threshold import WorkHourThreshold
 from app.models.attendance_config import AttendanceConfig
 from app.models.training_record import TrainingRecord
 from app.core.data_scope import (
+    apply_hotline_employee_effective_scope,
     apply_legacy_checkin_scope,
-    apply_legacy_employee_effective_scope,
-    apply_legacy_employee_scope,
     build_department_group_context,
-    ensure_legacy_employee,
+    ensure_hotline_employee,
 )
 from app.core.team_identity import (
     build_team_leader_map,
@@ -375,7 +374,7 @@ def get_checkin_report(
         query = query.filter(dept_expr == dept)
     if team:
         query = query.filter(team_expr == team)
-    query = apply_legacy_checkin_scope(query, current_user)
+    query = apply_hotline_employee_effective_scope(query)
 
     checkins = query.all()
 
@@ -434,8 +433,8 @@ def get_checkin_report(
 
     _, resolve_dept_group = build_department_group_context(db)
     leader_map = build_team_leader_map(
-        apply_legacy_employee_effective_scope(
-            db.query(Employee).filter(Employee.status == "在职"), current_user
+        apply_hotline_employee_effective_scope(
+            db.query(Employee).filter(Employee.status == "在职")
         ).all()
     )
     emp_stats = {}
@@ -653,7 +652,7 @@ def get_time_analysis(
         base_filters.append(Employee.emp_no.ilike(f'%{emp_no}%'))
 
     # ---- 1) 分时签入/签出分布 (0-23) ----
-    checkin_rows = apply_legacy_employee_scope(
+    checkin_rows = apply_hotline_employee_effective_scope(
         db.query(
             func.extract('hour', Checkin.checkin_time).label('h'),
             team_expr,
@@ -663,10 +662,9 @@ def get_time_analysis(
             func.date(Checkin.checkin_time) >= query_start,
             func.date(Checkin.checkin_time) <= query_end
         ),
-        current_user,
     ).group_by('h', team_expr).all()
 
-    checkout_rows = apply_legacy_employee_scope(
+    checkout_rows = apply_hotline_employee_effective_scope(
         db.query(
             func.extract('hour', Checkin.checkout_time).label('h'),
             team_expr,
@@ -677,7 +675,6 @@ def get_time_analysis(
             func.date(Checkin.checkin_time) >= query_start,
             func.date(Checkin.checkin_time) <= query_end
         ),
-        current_user,
     ).group_by('h', team_expr).all()
 
     checkin_hour_counts = {}
@@ -709,7 +706,7 @@ def get_time_analysis(
     } for h in range(24)]
 
     # ---- 2. 班次分布（整体 + 按班组）----
-    shift_rows = apply_legacy_employee_scope(
+    shift_rows = apply_hotline_employee_effective_scope(
         db.query(
             team_expr,
             Schedule.shift_name,
@@ -720,7 +717,6 @@ def get_time_analysis(
             Schedule.schedule_date >= query_start,
             Schedule.schedule_date <= query_end
         ),
-        current_user,
     ).group_by(team_expr, Schedule.shift_name).all()
 
     overall_counter = {}
@@ -753,13 +749,12 @@ def get_time_analysis(
             for hb in (hour * 60, hour * 60 + 1440)
         )
 
-    reports = apply_legacy_employee_scope(
+    reports = apply_hotline_employee_effective_scope(
         db.query(DailyReport).join(Employee, DailyReport.emp_id == Employee.id).filter(
             *base_filters,
             DailyReport.schedule_date >= query_start,
             DailyReport.schedule_date <= query_end
         ),
-        current_user,
     ).all()
 
     scheduled_count = [0] * 24
@@ -856,14 +851,13 @@ def get_time_analysis_persons(
 
     if hour is not None and type in ("checkin", "checkout"):
         if type == "checkin":
-            rows = apply_legacy_employee_scope(
+            rows = apply_hotline_employee_effective_scope(
                 db.query(Checkin, Employee).join(Employee, Checkin.emp_no == Employee.emp_no).filter(
                     *base_filters,
                     func.extract('hour', Checkin.checkin_time) == hour,
                     func.date(Checkin.checkin_time) >= query_start,
                     func.date(Checkin.checkin_time) <= query_end
                 ),
-                current_user,
             ).all()
             items = [{
                 "emp_no": c.emp_no,
@@ -872,7 +866,7 @@ def get_time_analysis_persons(
                 "time": c.checkin_time.strftime('%H:%M')
             } for c, e in rows]
         else:
-            rows = apply_legacy_employee_scope(
+            rows = apply_hotline_employee_effective_scope(
                 db.query(Checkin, Employee).join(Employee, Checkin.emp_no == Employee.emp_no).filter(
                     *base_filters,
                     Checkin.checkout_time.isnot(None),
@@ -880,7 +874,6 @@ def get_time_analysis_persons(
                     func.date(Checkin.checkin_time) >= query_start,
                     func.date(Checkin.checkin_time) <= query_end
                 ),
-                current_user,
             ).all()
             items = [{
                 "emp_no": c.emp_no,
@@ -892,7 +885,7 @@ def get_time_analysis_persons(
         return {"items": items, "hour": hour, "type": type}
 
     if shift:
-        rows = apply_legacy_employee_scope(
+        rows = apply_hotline_employee_effective_scope(
             db.query(Employee, Schedule.shift_name, func.count(Schedule.id)).join(
                 Schedule, Schedule.emp_id == Employee.id
             ).filter(
@@ -901,7 +894,6 @@ def get_time_analysis_persons(
                 Schedule.schedule_date >= query_start,
                 Schedule.schedule_date <= query_end
             ),
-            current_user,
         ).group_by(Employee, Schedule.shift_name).all()
 
         counter = {}
@@ -970,7 +962,7 @@ def get_team_report(
     if emp_no:
         emp_filters.append(Employee.emp_no.ilike(f'%{emp_no}%'))
 
-    emp_rows = apply_legacy_employee_scope(
+    emp_rows = apply_hotline_employee_effective_scope(
         db.query(
             Employee.emp_no,
             Employee.name,
@@ -986,7 +978,6 @@ def get_team_report(
             DailyReport.schedule_date >= query_start,
             DailyReport.schedule_date <= query_end
         ),
-        current_user,
     ).group_by(
         Employee.emp_no,
         Employee.name,
@@ -995,7 +986,7 @@ def get_team_report(
     ).all()
 
     # 签到次数来自签到表，与汇总报表口径一致
-    checkin_counts = apply_legacy_employee_scope(
+    checkin_counts = apply_hotline_employee_effective_scope(
         db.query(
             Employee.emp_no,
             func.count(Checkin.id)
@@ -1004,7 +995,6 @@ def get_team_report(
             func.date(Checkin.checkin_time) >= query_start,
             func.date(Checkin.checkin_time) <= query_end
         ),
-        current_user,
     ).group_by(Employee.emp_no).all()
     checkin_count_map = {emp_no: cnt for emp_no, cnt in checkin_counts}
 
@@ -1043,8 +1033,8 @@ def get_personal_report(
     start = datetime.strptime(start_date, "%Y-%m-%d").date()
     end = datetime.strptime(end_date, "%Y-%m-%d").date()
 
-    emp = ensure_legacy_employee(
-        db.query(Employee).filter(Employee.emp_no == emp_no).first(), current_user
+    emp = ensure_hotline_employee(
+        db.query(Employee).filter(Employee.emp_no == emp_no).first()
     )
 
     config_row = db.query(AttendanceConfig).filter(AttendanceConfig.key == "long_hour_threshold").first()
@@ -1279,7 +1269,7 @@ def export_checkin_report(
         query = query.filter(dept_expr == dept)
     if team:
         query = query.filter(team_expr == team)
-    query = apply_legacy_checkin_scope(query, current_user)
+    query = apply_hotline_employee_effective_scope(query)
     checkins = query.all()
     if name:
         checkins = [c for c in checkins if name.lower() in c.name.lower()]

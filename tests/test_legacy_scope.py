@@ -473,3 +473,221 @@ def test_dept_user_leaders_follow_effective_dept_scope():
         ).delete(synchronize_session=False)
         db.commit()
         db.close()
+
+
+def test_admin_reports_are_forced_to_effective_hotline_scope():
+    db = TestingSessionLocal()
+    emp_hot = Employee(
+        emp_no="EFFHOT",
+        name="有效热线组长",
+        dept=DEPT_B,
+        team=TEAM_B,
+        assign_dept=DEPT_A,
+        assign_team=TEAM_A,
+        role="组长",
+        status="在职",
+    )
+    emp_mkt = Employee(
+        emp_no="EFFMKT",
+        name="有效市场组长",
+        dept=DEPT_A,
+        team=TEAM_A,
+        assign_dept=DEPT_B,
+        assign_team=TEAM_B,
+        role="组长",
+        status="在职",
+    )
+    db.add_all([emp_hot, emp_mkt])
+    db.commit()
+    db.refresh(emp_hot)
+    db.refresh(emp_mkt)
+    try:
+        db.add_all([
+            Workload(
+                date=DAY,
+                account="EFFHOT",
+                name="有效热线组长",
+                emp_no="EFFHOT",
+                team_desc=DEPT_B,
+                metrics={},
+                import_batch="effective-scope",
+            ),
+            Workload(
+                date=DAY,
+                account="EFFMKT",
+                name="有效市场组长",
+                emp_no="EFFMKT",
+                team_desc=DEPT_A,
+                metrics={},
+                import_batch="effective-scope",
+            ),
+            Checkin(
+                emp_no="EFFHOT",
+                name="有效热线组长",
+                dept=DEPT_B,
+                checkin_time=datetime(2026, 11, 2, 9, 0),
+                checkout_time=datetime(2026, 11, 2, 18, 0),
+                import_batch="effective-scope",
+            ),
+            Checkin(
+                emp_no="EFFMKT",
+                name="有效市场组长",
+                dept=DEPT_A,
+                checkin_time=datetime(2026, 11, 2, 9, 0),
+                checkout_time=datetime(2026, 11, 2, 18, 0),
+                import_batch="effective-scope",
+            ),
+            DailyReport(
+                emp_id=emp_hot.id,
+                schedule_date=DAY,
+                schedule_type="正常",
+                scheduled_start=time(9, 0),
+                scheduled_end=time(18, 0),
+                scheduled_hours=8.0,
+                actual_hours=8.0,
+                status="正常",
+                late_minutes=0,
+                early_minutes=0,
+                overtime_hours=0,
+            ),
+            DailyReport(
+                emp_id=emp_mkt.id,
+                schedule_date=DAY,
+                schedule_type="正常",
+                scheduled_start=time(9, 0),
+                scheduled_end=time(18, 0),
+                scheduled_hours=8.0,
+                actual_hours=8.0,
+                status="正常",
+                late_minutes=0,
+                early_minutes=0,
+                overtime_hours=0,
+            ),
+            Schedule(
+                emp_id=emp_hot.id,
+                schedule_date=DAY,
+                shift_name="行政班",
+                time_segments=[],
+                work_hours=8.0,
+                schedule_type="正常",
+            ),
+            Schedule(
+                emp_id=emp_mkt.id,
+                schedule_date=DAY,
+                shift_name="行政班",
+                time_segments=[],
+                work_hours=8.0,
+                schedule_type="正常",
+            ),
+        ])
+        db.commit()
+
+        headers = auth_header(ADMIN_TOKEN)
+        report_params = {"start_date": DAY.isoformat(), "end_date": DAY.isoformat()}
+
+        workload = client.get("/api/workloads/report", params=report_params, headers=headers)
+        assert workload.status_code == 200
+        workload_items = workload.json()["items"]
+        assert {item["account"] for item in workload_items} == {"HOT001", "EFFHOT"}
+        assert next(item for item in workload_items if item["account"] == "HOT001")["leader"] == "有效热线组长"
+
+        workload_export = client.get("/api/workloads/report/export", params=report_params, headers=headers)
+        assert workload_export.status_code == 200
+        workload_csv = workload_export.content.decode("utf-8")
+        assert "HOT001" in workload_csv
+        assert "EFFHOT" in workload_csv
+        assert "MKT001" not in workload_csv
+        assert "EFFMKT" not in workload_csv
+
+        checkin_params = {"date": DAY.isoformat()}
+        checkins = client.get("/api/checkins/report", params=checkin_params, headers=headers)
+        assert checkins.status_code == 200
+        checkin_items = checkins.json()["items"]
+        assert {item["emp_no"] for item in checkin_items} == {"HOT001", "EFFHOT"}
+        assert next(item for item in checkin_items if item["emp_no"] == "HOT001")["leader"] == "有效热线组长"
+
+        checkin_export = client.get("/api/checkins/report/export", params=checkin_params, headers=headers)
+        assert checkin_export.status_code == 200
+        checkin_csv = checkin_export.content.decode("utf-8")
+        assert "HOT001" in checkin_csv
+        assert "EFFHOT" in checkin_csv
+        assert "MKT001" not in checkin_csv
+        assert "EFFMKT" not in checkin_csv
+
+        team_report = client.get("/api/checkins/team-report", params=checkin_params, headers=headers)
+        assert team_report.status_code == 200
+        assert {item["emp_no"] for item in team_report.json()["items"]} == {"HOT001", "EFFHOT"}
+
+        time_analysis = client.get("/api/checkins/time-analysis", params=checkin_params, headers=headers)
+        assert time_analysis.status_code == 200
+        hour_nine = next(item for item in time_analysis.json()["hourly"] if item["hour"] == 9)
+        assert hour_nine["checkin_count"] == 2
+        assert {item["team"] for item in hour_nine["checkin_teams"]} == {TEAM_A}
+
+        hour_persons = client.get(
+            "/api/checkins/time-analysis/persons",
+            params={**checkin_params, "hour": 9, "type": "checkin"},
+            headers=headers,
+        )
+        assert hour_persons.status_code == 200
+        assert {item["emp_no"] for item in hour_persons.json()["items"]} == {"HOT001", "EFFHOT"}
+
+        shift_persons = client.get(
+            "/api/checkins/time-analysis/persons",
+            params={**checkin_params, "shift": "早班"},
+            headers=headers,
+        )
+        assert shift_persons.status_code == 200
+        assert {item["emp_no"] for item in shift_persons.json()["items"]} == {"HOT001", "EFFHOT"}
+
+        personal_params = {
+            "start_date": DAY.isoformat(),
+            "end_date": DAY.isoformat(),
+        }
+        assert client.get(
+            "/api/checkins/personal-report",
+            params={**personal_params, "emp_no": "HOT001"},
+            headers=headers,
+        ).status_code == 200
+        assert client.get(
+            "/api/checkins/personal-report",
+            params={**personal_params, "emp_no": "EFFHOT"},
+            headers=headers,
+        ).status_code == 200
+        assert client.get(
+            "/api/checkins/personal-report",
+            params={**personal_params, "emp_no": "MKT001"},
+            headers=headers,
+        ).status_code == 404
+        assert client.get(
+            "/api/checkins/personal-report",
+            params={**personal_params, "emp_no": "EFFMKT"},
+            headers=headers,
+        ).status_code == 404
+
+        hotline_teams = client.get(
+            "/api/employees/teams",
+            params={"include_dept": True, "scope": "hotline"},
+            headers=headers,
+        )
+        assert hotline_teams.status_code == 200
+        assert {item["team"] for item in hotline_teams.json()} == {TEAM_A}
+        assert all(item["dept"].startswith(HOTLINE) for item in hotline_teams.json())
+
+        hotline_leaders = client.get(
+            "/api/employees/leaders",
+            params={"scope": "hotline"},
+            headers=headers,
+        )
+        assert hotline_leaders.status_code == 200
+        assert {"dept": DEPT_A, "team": TEAM_A, "leader": "有效热线组长"} in hotline_leaders.json()
+        assert all(item["leader"] != "有效市场组长" for item in hotline_leaders.json())
+    finally:
+        db.rollback()
+        db.query(Checkin).filter(Checkin.emp_no.in_(["EFFHOT", "EFFMKT"])).delete(synchronize_session=False)
+        db.query(Workload).filter(Workload.account.in_(["EFFHOT", "EFFMKT"])).delete(synchronize_session=False)
+        db.query(DailyReport).filter(DailyReport.emp_id.in_([emp_hot.id, emp_mkt.id])).delete(synchronize_session=False)
+        db.query(Schedule).filter(Schedule.emp_id.in_([emp_hot.id, emp_mkt.id])).delete(synchronize_session=False)
+        db.query(Employee).filter(Employee.emp_no.in_(["EFFHOT", "EFFMKT"])).delete(synchronize_session=False)
+        db.commit()
+        db.close()

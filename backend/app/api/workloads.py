@@ -27,7 +27,8 @@ from app.core.team_identity import (
     effective_team_expr,
 )
 from app.core.data_scope import (
-    apply_legacy_employee_effective_scope,
+    apply_hotline_employee_effective_scope,
+    apply_hotline_workload_scope,
     apply_legacy_employee_scope,
     apply_legacy_workload_scope,
     build_department_group_context,
@@ -351,11 +352,11 @@ def get_workload_report(
         Workload.date <= end
     )
 
-    records = apply_legacy_workload_scope(query, current_user).all()
+    records = apply_hotline_workload_scope(query).all()
 
     emp_accounts = {
-        e[0] for e in apply_legacy_employee_scope(
-            db.query(Employee.emp_no).filter(Employee.status == "在职"), current_user
+        e[0] for e in apply_hotline_employee_effective_scope(
+            db.query(Employee.emp_no).filter(Employee.status == "在职")
         ).all()
     }
     records = [r for r in records if r.account in emp_accounts]
@@ -402,8 +403,8 @@ def get_workload_report(
 
     _, resolve_dept_group = build_department_group_context(db)
     leader_map = build_team_leader_map(
-        apply_legacy_employee_effective_scope(
-            db.query(Employee).filter(Employee.status == "在职"), current_user
+        apply_hotline_employee_effective_scope(
+            db.query(Employee).filter(Employee.status == "在职")
         ).all()
     )
     emp_agg = {}
@@ -795,11 +796,11 @@ def export_workload_report(
         start = end
 
     query = db.query(Workload).filter(Workload.date >= start, Workload.date <= end)
-    records = apply_legacy_workload_scope(query, current_user).all()
+    records = apply_hotline_workload_scope(query).all()
 
     emp_accounts = {
-        e[0] for e in apply_legacy_employee_scope(
-            db.query(Employee.emp_no).filter(Employee.status == "在职"), current_user
+        e[0] for e in apply_hotline_employee_effective_scope(
+            db.query(Employee.emp_no).filter(Employee.status == "在职")
         ).all()
     }
     records = [r for r in records if r.account in emp_accounts]

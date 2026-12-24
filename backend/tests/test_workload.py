@@ -70,7 +70,7 @@ def _create_test_employees(db):
     for emp_no, name, team in employees_data:
         existing = db.query(Employee).filter(Employee.emp_no == emp_no).first()
         if not existing:
-            db.add(Employee(emp_no=emp_no, name=name, team=team, dept="客服中心"))
+            db.add(Employee(emp_no=emp_no, name=name, team=team, dept=TEAM_DESC))
     db.commit()
 
 
@@ -426,7 +426,7 @@ class TestWorkloadDelete:
             for i in range(3):
                 existing = db.query(Employee).filter(Employee.emp_no == f"STTR{i:05d}").first()
                 if not existing:
-                    db.add(Employee(emp_no=f"STTR{i:05d}", name=f"员工{i+1}", team="热线一组", dept="客服中心"))
+                    db.add(Employee(emp_no=f"STTR{i:05d}", name=f"员工{i+1}", team="热线一组", dept=TEAM_DESC))
             db.commit()
             for i, day in enumerate([28, 29, 30]):
                 w = Workload(

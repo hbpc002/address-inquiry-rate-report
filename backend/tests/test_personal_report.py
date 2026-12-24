@@ -16,6 +16,9 @@ from app.models.shift_type import ShiftType
 from app.models.daily_report import DailyReport
 from app.main import app
 from app.core.security import get_current_user, create_access_token
+from app.core.config import settings
+
+HOTLINE_DEPT = f"{settings.LEGACY_SCOPE_DEPT_PATH}>>测试部门"
 
 
 def override_get_current_user():
@@ -46,7 +49,7 @@ def _create_test_data(db):
         emp_no="E001",
         name="测试员工",
         team="测试班组",
-        dept="测试部门>>子部门",
+        dept=f"{HOTLINE_DEPT}>>子部门",
         role="组员"
     )
     db.add(emp)
@@ -64,13 +67,13 @@ def _create_test_data(db):
 
     checkins_data = [
         Checkin(emp_no="E001", name="测试员工", checkin_time=datetime(2026, 5, 6, 8, 30, 0),
-                checkout_time=datetime(2026, 5, 6, 18, 0, 0), dept="测试部门>>子部门", import_batch="test1"),
+                checkout_time=datetime(2026, 5, 6, 18, 0, 0), dept=f"{HOTLINE_DEPT}>>子部门", import_batch="test1"),
         Checkin(emp_no="E001", name="测试员工", checkin_time=datetime(2026, 5, 7, 9, 0, 0),
-                checkout_time=datetime(2026, 5, 7, 17, 30, 0), dept="测试部门>>子部门", import_batch="test1"),
+                checkout_time=datetime(2026, 5, 7, 17, 30, 0), dept=f"{HOTLINE_DEPT}>>子部门", import_batch="test1"),
         Checkin(emp_no="E001", name="测试员工", checkin_time=datetime(2026, 5, 8, 12, 0, 0),
-                checkout_time=datetime(2026, 5, 8, 21, 0, 0), dept="测试部门>>子部门", import_batch="test1"),
+                checkout_time=datetime(2026, 5, 8, 21, 0, 0), dept=f"{HOTLINE_DEPT}>>子部门", import_batch="test1"),
         Checkin(emp_no="E001", name="测试员工", checkin_time=datetime(2026, 5, 9, 14, 0, 0),
-                checkout_time=datetime(2026, 5, 9, 22, 0, 0), dept="测试部门>>子部门", import_batch="test1"),
+                checkout_time=datetime(2026, 5, 9, 22, 0, 0), dept=f"{HOTLINE_DEPT}>>子部门", import_batch="test1"),
     ]
     for c in checkins_data:
         db.add(c)
@@ -172,7 +175,7 @@ def test_personal_report_shift_inference():
             emp_no="E002",
             name="推断班次员工",
             team="测试班组",
-            dept="测试部门",
+            dept=HOTLINE_DEPT,
             role="组员"
         )
         db.add(emp)
@@ -180,11 +183,11 @@ def test_personal_report_shift_inference():
 
         checkins_data = [
             Checkin(emp_no="E002", name="推断班次员工", checkin_time=datetime(2026, 5, 10, 8, 0, 0),
-                    checkout_time=datetime(2026, 5, 10, 17, 0, 0), dept="测试部门", import_batch="test2"),
+                    checkout_time=datetime(2026, 5, 10, 17, 0, 0), dept=HOTLINE_DEPT, import_batch="test2"),
             Checkin(emp_no="E002", name="推断班次员工", checkin_time=datetime(2026, 5, 11, 12, 0, 0),
-                    checkout_time=datetime(2026, 5, 11, 20, 0, 0), dept="测试部门", import_batch="test2"),
+                    checkout_time=datetime(2026, 5, 11, 20, 0, 0), dept=HOTLINE_DEPT, import_batch="test2"),
             Checkin(emp_no="E002", name="推断班次员工", checkin_time=datetime(2026, 5, 12, 16, 0, 0),
-                    checkout_time=datetime(2026, 5, 13, 0, 0, 0), dept="测试部门", import_batch="test2"),
+                    checkout_time=datetime(2026, 5, 13, 0, 0, 0), dept=HOTLINE_DEPT, import_batch="test2"),
         ]
         for c in checkins_data:
             db.add(c)
@@ -216,7 +219,7 @@ def test_personal_report_long_hour():
             emp_no="E003",
             name="超长工时员工",
             team="测试班组",
-            dept="测试部门",
+            dept=HOTLINE_DEPT,
             role="组员"
         )
         db.add(emp)
@@ -224,9 +227,9 @@ def test_personal_report_long_hour():
 
         checkins_data = [
             Checkin(emp_no="E003", name="超长工时员工", checkin_time=datetime(2026, 5, 15, 8, 0, 0),
-                    checkout_time=datetime(2026, 5, 15, 20, 0, 0), dept="测试部门", import_batch="test3"),
+                    checkout_time=datetime(2026, 5, 15, 20, 0, 0), dept=HOTLINE_DEPT, import_batch="test3"),
             Checkin(emp_no="E003", name="超长工时员工", checkin_time=datetime(2026, 5, 16, 9, 0, 0),
-                    checkout_time=datetime(2026, 5, 16, 17, 0, 0), dept="测试部门", import_batch="test3"),
+                    checkout_time=datetime(2026, 5, 16, 17, 0, 0), dept=HOTLINE_DEPT, import_batch="test3"),
         ]
         for c in checkins_data:
             db.add(c)
@@ -263,7 +266,7 @@ def test_personal_report_no_data():
             emp_no="E004",
             name="无签到员工",
             team="测试班组",
-            dept="测试部门",
+            dept=HOTLINE_DEPT,
             role="组员"
         )
         db.add(emp)
@@ -345,7 +348,7 @@ def test_personal_report_daily_recomputed_ratios():
             emp_no="E010",
             name="比率重算",
             team="测试班组",
-            dept="测试部门",
+            dept=HOTLINE_DEPT,
             role="组员"
         )
         db.add(emp)
@@ -365,7 +368,7 @@ def test_personal_report_daily_recomputed_ratios():
             emp_no="E010", name="比率重算",
             checkin_time=datetime(2026, 5, 6, 8, 30, 0),
             checkout_time=datetime(2026, 5, 6, 17, 30, 0),
-            dept="测试部门", import_batch="test-ratio"
+            dept=HOTLINE_DEPT, import_batch="test-ratio"
         )
         db.add(checkin)
 

@@ -15,7 +15,7 @@ from app.models.schedule import Schedule
 from app.models.seamless_order import SeamlessOrder
 from app.models.training_record import TrainingRecord
 from app.models.workload import Workload
-from app.core.team_identity import effective_dept_expr
+from app.core.team_identity import effective_dept, effective_dept_expr
 
 
 ALL_SCOPE = "all"
@@ -156,6 +156,40 @@ def apply_legacy_checkin_scope(query, user: dict):
         Checkin.dept.like(f"{path}%"),
         Checkin.emp_no.in_(_legacy_employee_no_select()),
     ))
+
+
+def _hotline_dept_filter():
+    path = get_legacy_dept_path()
+    if not path:
+        return false()
+    return effective_dept_expr().like(f"{path}%")
+
+
+def apply_hotline_employee_effective_scope(query):
+    return query.filter(_hotline_dept_filter())
+
+
+def apply_hotline_workload_scope(query):
+    path = get_legacy_dept_path()
+    if not path:
+        return query.filter(false())
+    emp_nos = select(Employee.emp_no).where(
+        effective_dept_expr().like(f"{path}%")
+    )
+    return query.filter(Workload.account.in_(emp_nos))
+
+
+def employee_in_hotline_effective_scope(employee: Employee | None) -> bool:
+    path = get_legacy_dept_path()
+    if not employee or not path:
+        return False
+    return effective_dept(employee).startswith(path)
+
+
+def ensure_hotline_employee(employee: Employee | None) -> Employee:
+    if not employee or not employee_in_hotline_effective_scope(employee):
+        raise HTTPException(status_code=404, detail="员工不存在")
+    return employee
 
 
 def apply_legacy_broadband_scope(query, user: dict):
