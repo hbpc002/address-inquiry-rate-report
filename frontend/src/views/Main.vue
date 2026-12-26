@@ -46,6 +46,10 @@
           <el-icon><DataAnalysis /></el-icon>
           <span>{{ ui.labels.cross_marketing_report }}</span>
         </el-menu-item>
+        <el-menu-item v-if="userStore.canView('old_package_migration_report')" index="/old-package-migration-report">
+          <el-icon><DataAnalysis /></el-icon>
+          <span>{{ ui.labels.old_package_migration_report }}</span>
+        </el-menu-item>
         <el-menu-item v-if="userStore.canView('reports')" index="/reports">
           <el-icon><DataAnalysis /></el-icon>
           <span>{{ ui.labels.reports }}</span>
@@ -82,6 +86,9 @@
           </el-menu-item>
           <el-menu-item v-if="userStore.canView('marketing_opening')" index="/marketing-openings">
             <span>{{ ui.labels.marketing_opening }}</span>
+          </el-menu-item>
+          <el-menu-item v-if="userStore.canView('old_package_migration')" index="/old-package-migrations">
+            <span>{{ ui.labels.old_package_migration }}</span>
           </el-menu-item>
         </el-sub-menu>
         <el-sub-menu v-if="canViewSystem" index="system">
@@ -199,6 +206,7 @@ const DATA_ITEMS = [
   { path: '/broadband-orders', key: 'broadband' },
   { path: '/marketing-orders', key: 'marketing' },
   { path: '/marketing-openings', key: 'marketing_opening' },
+  { path: '/old-package-migrations', key: 'old_package_migration' },
 ]
 const DATA_PATHS = DATA_ITEMS.map(i => i.path)
 const canViewData = computed(() => DATA_ITEMS.some(i => userStore.canView(i.key)))

@@ -42,6 +42,7 @@ def init_db():
     from app.models.marketing_detail import MarketingDetail
     from app.models.marketing_opening import MarketingOpeningRecord
     from app.models.cross_marketing_daily import CrossMarketingDaily
+    from app.models.old_package_migration import OldPackageMigrationRecord
     from app.models.app_config import AppConfig
     from app.models.llm_provider import LLMProvider
     from app.models.agent_conversation import AgentConversation

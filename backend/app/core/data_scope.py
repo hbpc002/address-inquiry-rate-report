@@ -11,6 +11,7 @@ from app.models.department_group import DepartmentGroup, DepartmentGroupPath
 from app.models.employee import Employee
 from app.models.marketing_detail import MarketingDetail
 from app.models.marketing_opening import MarketingOpeningRecord
+from app.models.old_package_migration import OldPackageMigrationRecord
 from app.models.schedule import Schedule
 from app.models.seamless_order import SeamlessOrder
 from app.models.training_record import TrainingRecord
@@ -28,6 +29,8 @@ DATA_SCOPE_MODULES = {
     "marketing_overall": "总体营销",
     "marketing_opening": "开口率明细",
     "marketing_opening_report": "开口率报表",
+    "old_package_migration": "旧套餐迁转数据",
+    "old_package_migration_report": "旧套餐迁转报表",
 }
 
 
@@ -330,6 +333,21 @@ def apply_marketing_opening_scope(query, db: Session, user: dict, module: str = 
         or_(*_path_filters(paths, Employee.dept))
     )
     return query.filter(func.upper(MarketingOpeningRecord.emp_no).in_(emp_nos))
+
+
+def apply_old_package_migration_scope(
+    query, db: Session, user: dict, module: str = "old_package_migration"
+):
+    if is_all_scope(user, module):
+        return query
+    paths = get_user_scope_paths(user)
+    if not paths:
+        return query.filter(false())
+
+    emp_nos = select(func.upper(Employee.emp_no)).where(
+        or_(*_path_filters(paths, Employee.dept))
+    )
+    return query.filter(func.upper(OldPackageMigrationRecord.user_code).in_(emp_nos))
 
 
 def is_all_employee_write_scope(user: dict) -> bool:

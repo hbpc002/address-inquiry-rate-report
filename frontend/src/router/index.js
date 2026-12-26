@@ -115,6 +115,18 @@ const routes = [
         meta: { permission: 'cross_marketing_report.view', title: '交叉营销日报' }
       },
       {
+        path: 'old-package-migration-report',
+        name: 'OldPackageMigrationReport',
+        component: () => import('../views/OldPackageMigrationReport.vue'),
+        meta: { permission: 'old_package_migration_report.view', title: '旧套餐迁转报表' }
+      },
+      {
+        path: 'old-package-migrations',
+        name: 'OldPackageMigrations',
+        component: () => import('../views/OldPackageMigrations.vue'),
+        meta: { permission: 'old_package_migration.view', title: '旧套餐迁转数据' }
+      },
+      {
         path: 'marketing-settings',
         name: 'MarketingSettings',
         component: () => import('../views/MarketingSettings.vue'),

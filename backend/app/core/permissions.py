@@ -74,6 +74,26 @@ PERMISSION_REGISTRY = {
             "export": "导出",
         },
     },
+    "old_package_migration": {
+        "label": "旧套餐迁转数据",
+        "group": "营销管理",
+        "order": 27,
+        "permissions": {
+            "view": "查看",
+            "upload": "导入",
+            "delete": "删除",
+            "export": "导出",
+        },
+    },
+    "old_package_migration_report": {
+        "label": "旧套餐迁转报表",
+        "group": "营销管理",
+        "order": 28,
+        "permissions": {
+            "view": "查看",
+            "export": "导出",
+        },
+    },
     "checkins": {
         "label": "签到记录",
         "group": "考勤管理",

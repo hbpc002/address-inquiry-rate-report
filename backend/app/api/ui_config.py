@@ -30,6 +30,8 @@ DEFAULT_UI_LABELS = {
     "marketing_opening": "开口率明细",
     "marketing_opening_report": "开口率报表",
     "cross_marketing_report": "交叉营销日报",
+    "old_package_migration": "旧套餐迁转数据",
+    "old_package_migration_report": "旧套餐迁转报表",
     "reports": "考勤报表",
     "access_stats": "访问统计",
     "menu_data": "数据管理",
@@ -63,6 +65,8 @@ class UILabelsIn(BaseModel):
     marketing_opening: Optional[str] = None
     marketing_opening_report: Optional[str] = None
     cross_marketing_report: Optional[str] = None
+    old_package_migration: Optional[str] = None
+    old_package_migration_report: Optional[str] = None
     reports: Optional[str] = None
     access_stats: Optional[str] = None
     menu_data: Optional[str] = None

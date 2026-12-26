@@ -104,6 +104,8 @@ describe('router access - route registry', () => {
     expect(paths).toContain('/marketing-openings')
     expect(paths).toContain('/marketing-opening-report')
     expect(paths).toContain('/cross-marketing-report')
+    expect(paths).toContain('/old-package-migrations')
+    expect(paths).toContain('/old-package-migration-report')
     expect(paths).toContain('/department-groups')
     expect(paths).toContain('/broadband-compare')
     expect(paths).toContain('/llm-settings')

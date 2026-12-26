@@ -1,0 +1,562 @@
+<template>
+  <div class="old-package-migration-report">
+    <el-card>
+      <template #header>
+        <div class="card-header">
+          <span>{{ ui.labels.old_package_migration_report }}</span>
+          <el-button v-if="userStore.hasPermission('old_package_migration_report.export')" type="success" size="small" @click="handleExport">
+            {{ activeTab === 'details' ? '导出当前明细' : '导出当前维度' }}
+          </el-button>
+        </div>
+      </template>
+
+      <el-form inline>
+        <el-form-item label="查询方式">
+          <el-radio-group v-model="searchForm.type">
+            <el-radio value="day">按天</el-radio>
+            <el-radio value="month">按月</el-radio>
+            <el-radio value="range">自定义</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="searchForm.type === 'day'" label="数据日期">
+          <el-date-picker v-model="searchForm.date" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" />
+        </el-form-item>
+        <el-form-item v-if="searchForm.type === 'month'" label="数据月份">
+          <el-date-picker v-model="searchForm.month" type="month" value-format="YYYY-MM" placeholder="选择月份" />
+        </el-form-item>
+        <el-form-item v-if="searchForm.type === 'range'" label="开始日期">
+          <el-date-picker v-model="searchForm.start_date" type="date" value-format="YYYY-MM-DD" />
+        </el-form-item>
+        <el-form-item v-if="searchForm.type === 'range'" label="结束日期">
+          <el-date-picker v-model="searchForm.end_date" type="date" value-format="YYYY-MM-DD" />
+        </el-form-item>
+        <el-form-item label="部门组">
+          <el-select v-model="searchForm.department_group" placeholder="全部部门组" clearable filterable style="width: 150px">
+            <el-option v-for="item in options.department_groups" :key="item" :label="item" :value="item" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="班组">
+          <el-select v-model="searchForm.team" placeholder="全部班组" clearable filterable style="width: 160px">
+            <el-option v-for="item in options.teams" :key="item" :label="item" :value="item" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="班级">
+          <el-select v-model="searchForm.class_name" placeholder="全部班级" clearable filterable style="width: 140px">
+            <el-option v-for="item in options.classes" :key="item" :label="item" :value="item" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="呼入呼出">
+          <el-select v-model="searchForm.direction" placeholder="全部" clearable style="width: 120px">
+            <el-option v-for="item in directions" :key="item" :label="item" :value="item" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="旧产品">
+          <el-input v-model="searchForm.old_product_name" placeholder="旧产品名称" clearable style="width: 130px" />
+        </el-form-item>
+        <el-form-item label="新产品">
+          <el-input v-model="searchForm.new_product_name" placeholder="新产品名称" clearable style="width: 130px" />
+        </el-form-item>
+        <el-form-item label="姓名">
+          <el-input v-model="searchForm.name" placeholder="姓名" clearable style="width: 100px" />
+        </el-form-item>
+        <el-form-item label="工号">
+          <el-input v-model="searchForm.emp_no" placeholder="工号" clearable style="width: 110px" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" @click="loadData">查询</el-button>
+          <el-button @click="resetFilters">重置</el-button>
+        </el-form-item>
+      </el-form>
+
+      <el-row class="stats-row">
+        <div class="stat-item">
+          <el-statistic title="接触量" :value="stats.contact_count" />
+        </div>
+        <div class="stat-item">
+          <el-statistic title="宽表命中量" :value="stats.hit_user_info_count" />
+          <div class="stat-rate">命中率 {{ formatRate(stats.hit_user_info_rate) }}</div>
+        </div>
+        <div class="stat-item">
+          <el-statistic title="旧产品命中量" :value="stats.hit_old_product_count" />
+          <div class="stat-rate">命中率 {{ formatRate(stats.hit_old_product_rate) }}</div>
+        </div>
+        <div class="stat-item">
+          <el-statistic title="直办命中量" :value="stats.hit_xs_count" />
+          <div class="stat-rate">命中率 {{ formatRate(stats.hit_xs_rate) }}</div>
+        </div>
+        <div class="stat-item highlight">
+          <el-statistic title="迁转量" :value="stats.migration_count" />
+          <div class="stat-rate">迁转率 {{ formatRate(stats.migration_rate) }}</div>
+        </div>
+        <div class="stat-item">
+          <el-statistic title="涉及员工" :value="stats.people_count" />
+          <div class="stat-rate">呼入 {{ stats.call_in_count || 0 }} / 呼出 {{ stats.call_out_count || 0 }}</div>
+        </div>
+      </el-row>
+
+      <el-row v-if="activeTab !== 'details' && result.teams.length" :gutter="16" class="chart-row">
+        <el-col :xs="24" :lg="12">
+          <el-card shadow="hover" class="chart-card">
+            <Echart :options="teamChartOptions" height="300px" />
+          </el-card>
+        </el-col>
+        <el-col :xs="24" :lg="12">
+          <el-card shadow="hover" class="chart-card">
+            <Echart :options="trendChartOptions" height="300px" />
+          </el-card>
+        </el-col>
+      </el-row>
+
+      <el-tabs v-model="activeTab" @tab-change="handleTabChange">
+        <el-tab-pane label="员工" name="employee" />
+        <el-tab-pane label="班组" name="team" />
+        <el-tab-pane label="班级" name="class" />
+        <el-tab-pane label="按日" name="day" />
+        <el-tab-pane label="呼入呼出" name="direction" />
+        <el-tab-pane label="旧套餐" name="old_product" />
+        <el-tab-pane label="新套餐" name="new_product" />
+        <el-tab-pane label="接触明细" name="details" />
+      </el-tabs>
+
+      <template v-if="activeTab !== 'details'">
+        <el-table :data="pagedRows" border stripe max-height="calc(100vh - 520px)" show-summary :summary-method="summaryMethod">
+          <template v-if="activeTab === 'employee'">
+            <el-table-column prop="user_code" label="客服工号" width="120" />
+            <el-table-column prop="name" label="姓名" width="90" />
+            <el-table-column prop="team" label="班组" width="140" show-overflow-tooltip />
+            <el-table-column prop="dept" label="部门" min-width="150" show-overflow-tooltip />
+            <el-table-column prop="dept_group" label="部门组" width="120" show-overflow-tooltip />
+            <el-table-column prop="class_name" label="班级" width="100" />
+          </template>
+          <template v-else-if="activeTab === 'team'">
+            <el-table-column prop="dept_group" label="部门组" width="120" />
+            <el-table-column prop="dept" label="部门" min-width="150" show-overflow-tooltip />
+            <el-table-column prop="team" label="班组" min-width="130" />
+            <el-table-column prop="leader" label="组长" width="100" show-overflow-tooltip />
+            <el-table-column prop="people" label="人数" width="70" />
+          </template>
+          <template v-else-if="activeTab === 'class'">
+            <el-table-column prop="dept_group" label="部门组" width="120" />
+            <el-table-column prop="dept" label="部门" min-width="150" show-overflow-tooltip />
+            <el-table-column prop="class_name" label="班级" min-width="120" />
+            <el-table-column prop="people" label="人数" width="70" />
+          </template>
+          <template v-else-if="activeTab === 'day'">
+            <el-table-column prop="date" label="数据日期" width="120" />
+            <el-table-column prop="people" label="人数" width="70" />
+          </template>
+          <template v-else-if="activeTab === 'direction'">
+            <el-table-column prop="direction" label="呼入呼出" width="120" />
+            <el-table-column prop="people" label="人数" width="70" />
+          </template>
+          <template v-else-if="activeTab === 'old_product'">
+            <el-table-column prop="old_product_id" label="旧产品ID" width="130" />
+            <el-table-column prop="old_product_name" label="旧产品名称" min-width="160" show-overflow-tooltip />
+            <el-table-column prop="people" label="人数" width="70" />
+          </template>
+          <template v-else>
+            <el-table-column prop="new_product_id" label="新产品ID" width="130" />
+            <el-table-column prop="new_product_name" label="新产品名称" min-width="160" show-overflow-tooltip />
+            <el-table-column prop="people" label="人数" width="70" />
+          </template>
+          <el-table-column prop="contact_count" label="接触量" width="90" sortable />
+          <el-table-column prop="hit_user_info_count" label="宽表命中" width="95" sortable />
+          <el-table-column prop="hit_user_info_rate" label="宽表命中率" width="110">
+            <template #default="{ row }">{{ formatRate(row.hit_user_info_rate) }}</template>
+          </el-table-column>
+          <el-table-column prop="hit_old_product_count" label="旧产品命中" width="105" sortable />
+          <el-table-column prop="hit_old_product_rate" label="旧产品命中率" width="120">
+            <template #default="{ row }">{{ formatRate(row.hit_old_product_rate) }}</template>
+          </el-table-column>
+          <el-table-column prop="hit_xs_count" label="直办命中" width="95" sortable />
+          <el-table-column prop="hit_xs_rate" label="直办命中率" width="110">
+            <template #default="{ row }">{{ formatRate(row.hit_xs_rate) }}</template>
+          </el-table-column>
+          <el-table-column prop="migration_count" label="迁转量" width="90" sortable />
+          <el-table-column prop="migration_rate" label="迁转率" width="100">
+            <template #default="{ row }">{{ formatRate(row.migration_rate) }}</template>
+          </el-table-column>
+          <el-table-column prop="call_in_count" label="呼入量" width="90" />
+          <el-table-column prop="call_out_count" label="呼出量" width="90" />
+        </el-table>
+        <el-pagination
+          v-if="sortedRows.length > 0"
+          v-model:current-page="currentPage"
+          v-model:page-size="pageSize"
+          :page-sizes="[10, 20, 50, 100]"
+          :total="sortedRows.length"
+          layout="total, sizes, prev, pager, next, jumper"
+          style="margin-top: 15px; justify-content: flex-end"
+        />
+      </template>
+
+      <template v-else>
+        <el-table :data="detailRows" border stripe max-height="calc(100vh - 520px)">
+          <el-table-column prop="record_date" label="数据日期" width="110" />
+          <el-table-column prop="contact_id" label="接触ID" min-width="170" show-overflow-tooltip />
+          <el-table-column prop="code_contact_direction" label="呼入呼出" width="100" />
+          <el-table-column prop="user_code" label="客服工号" width="110" />
+          <el-table-column prop="name" label="姓名" width="90" />
+          <el-table-column prop="team" label="班组" min-width="120" show-overflow-tooltip />
+          <el-table-column prop="leader" label="组长" width="90" show-overflow-tooltip />
+          <el-table-column prop="service_no" label="业务号码" min-width="130" show-overflow-tooltip />
+          <el-table-column label="宽表命中" width="90">
+            <template #default="{ row }">{{ row.hit_user_info ? '是' : '否' }}</template>
+          </el-table-column>
+          <el-table-column label="旧产品命中" width="100">
+            <template #default="{ row }">{{ row.hit_old_product ? '是' : '否' }}</template>
+          </el-table-column>
+          <el-table-column label="直办命中" width="90">
+            <template #default="{ row }">{{ row.hit_xs ? '是' : '否' }}</template>
+          </el-table-column>
+          <el-table-column prop="old_product_name" label="旧产品" min-width="130" show-overflow-tooltip />
+          <el-table-column prop="new_product_name" label="新产品" min-width="130" show-overflow-tooltip />
+          <el-table-column prop="import_batch" label="批次" width="90" />
+        </el-table>
+        <el-pagination
+          v-if="detailTotal > 0"
+          v-model:current-page="detailPage"
+          v-model:page-size="detailLimit"
+          :page-sizes="[10, 20, 50, 100]"
+          :total="detailTotal"
+          layout="total, sizes, prev, pager, next, jumper"
+          style="margin-top: 15px; justify-content: flex-end"
+          @current-change="loadDetails"
+          @size-change="handleDetailSizeChange"
+        />
+      </template>
+    </el-card>
+  </div>
+</template>
+
+<script setup>
+import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { api, useUserStore } from '../stores/user'
+import { useUiConfigStore } from '../stores/uiConfig'
+import { ElMessage } from 'element-plus'
+import { downloadBlob } from '../utils/download'
+import Echart from '../components/Echart.vue'
+
+const userStore = useUserStore()
+const ui = useUiConfigStore()
+const now = new Date()
+const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+const directions = ['呼入', '呼出', '呼出失败', '呼入失败']
+
+const searchForm = reactive({
+  type: 'month',
+  date: '',
+  month: defaultMonth,
+  start_date: '',
+  end_date: '',
+  department_group: '',
+  team: '',
+  class_name: '',
+  direction: '',
+  old_product_name: '',
+  new_product_name: '',
+  name: '',
+  emp_no: ''
+})
+const stats = reactive({
+  contact_count: 0,
+  hit_user_info_count: 0,
+  hit_old_product_count: 0,
+  hit_xs_count: 0,
+  migration_count: 0,
+  hit_user_info_rate: null,
+  hit_old_product_rate: null,
+  hit_xs_rate: null,
+  migration_rate: null,
+  call_in_count: 0,
+  call_out_count: 0,
+  people_count: 0
+})
+const options = reactive({
+  teams: [],
+  classes: [],
+  department_groups: [],
+  directions: [],
+  old_products: [],
+  new_products: []
+})
+const emptyResult = () => ({
+  stats: {},
+  employees: [],
+  teams: [],
+  classes: [],
+  days: [],
+  directions: [],
+  old_products: [],
+  new_products: [],
+  options: {}
+})
+const result = ref(emptyResult())
+const activeTab = ref('employee')
+const currentPage = ref(1)
+const pageSize = ref(20)
+const sortProp = ref('')
+const sortOrder = ref('')
+const detailRows = ref([])
+const detailPage = ref(1)
+const detailLimit = ref(20)
+const detailTotal = ref(0)
+
+const dimensionKey = computed(() => ({
+  employee: 'employees',
+  team: 'teams',
+  class: 'classes',
+  day: 'days',
+  direction: 'directions',
+  old_product: 'old_products',
+  new_product: 'new_products'
+}[activeTab.value]))
+
+const dimensionRows = computed(() => {
+  if (activeTab.value === 'details' || !dimensionKey.value) return []
+  return result.value[dimensionKey.value] || []
+})
+
+const sortedRows = computed(() => {
+  const rows = [...dimensionRows.value]
+  const { value: prop } = sortProp
+  const { value: order } = sortOrder
+  if (!prop || !order) return rows
+  const direction = order === 'ascending' ? 1 : -1
+  return rows.sort((a, b) => {
+    const av = a?.[prop]
+    const bv = b?.[prop]
+    const an = av == null ? null : Number(av)
+    const bn = bv == null ? null : Number(bv)
+    if (an != null && bn != null && Number.isFinite(an) && Number.isFinite(bn)) return (an - bn) * direction
+    return String(av ?? '').localeCompare(String(bv ?? ''), 'zh-Hans-CN') * direction
+  })
+})
+
+const pagedRows = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return sortedRows.value.slice(start, start + pageSize.value)
+})
+
+const teamChartOptions = computed(() => {
+  const items = [...(result.value.teams || [])]
+    .sort((a, b) => b.contact_count - a.contact_count)
+    .slice(0, 10)
+    .reverse()
+  return {
+    title: { text: '班组迁转排行', left: 8, top: 6, textStyle: { fontSize: 14 } },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: params => {
+        const item = items[params[0]?.dataIndex]
+        const lines = [item?.team || '-']
+        if (item?.leader) lines.push(`组长：${item.leader}`)
+        for (const p of params) lines.push(`${p.marker}${p.seriesName}：${p.value}`)
+        return lines.join('<br/>')
+      }
+    },
+    legend: { top: 6 },
+    grid: { left: 50, right: 20, top: 48, bottom: 70 },
+    xAxis: { type: 'value', minInterval: 1 },
+    yAxis: {
+      type: 'category',
+      data: items.map(item => item.team),
+      axisLabel: { width: 90, overflow: 'truncate' }
+    },
+    series: [
+      { name: '接触量', type: 'bar', data: items.map(item => item.contact_count), itemStyle: { color: '#409EFF' } },
+      { name: '迁转量', type: 'bar', data: items.map(item => item.migration_count), itemStyle: { color: '#67C23A' } }
+    ]
+  }
+})
+
+const trendChartOptions = computed(() => {
+  const items = result.value.days || []
+  return {
+    title: { text: '每日迁转趋势', left: 8, top: 6, textStyle: { fontSize: 14 } },
+    tooltip: { trigger: 'axis' },
+    legend: { top: 6 },
+    grid: { left: 50, right: 20, top: 48, bottom: 40 },
+    xAxis: { type: 'category', data: items.map(item => item.date) },
+    yAxis: { type: 'value', minInterval: 1 },
+    series: [
+      { name: '接触量', type: 'line', smooth: true, data: items.map(item => item.contact_count) },
+      { name: '迁转量', type: 'line', smooth: true, data: items.map(item => item.migration_count) }
+    ]
+  }
+})
+
+function formatRate(value) {
+  if (value == null) return '-'
+  return `${(Number(value) * 100).toFixed(2)}%`
+}
+
+function buildParams() {
+  const params = {}
+  if (searchForm.type === 'day' && searchForm.date) {
+    params.start_date = searchForm.date
+    params.end_date = searchForm.date
+  } else if (searchForm.type === 'month' && searchForm.month) {
+    params.year_month = searchForm.month
+  } else if (searchForm.type === 'range' && searchForm.start_date && searchForm.end_date) {
+    params.start_date = searchForm.start_date
+    params.end_date = searchForm.end_date
+  }
+  for (const key of [
+    'department_group',
+    'team',
+    'class_name',
+    'direction',
+    'old_product_name',
+    'new_product_name',
+    'name',
+    'emp_no'
+  ]) {
+    if (searchForm[key]) params[key] = searchForm[key]
+  }
+  return params
+}
+
+async function loadData() {
+  currentPage.value = 1
+  sortProp.value = ''
+  sortOrder.value = ''
+  try {
+    const res = await api.get('/old-package-migrations/report', { params: buildParams() })
+    Object.assign(stats, res.data.stats || {})
+    result.value = res.data
+    Object.assign(options, res.data.options || {})
+    if (activeTab.value === 'details') {
+      await loadDetails()
+    }
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '加载失败')
+  }
+}
+
+async function loadDetails() {
+  try {
+    const res = await api.get('/old-package-migrations/report/details', {
+      params: { ...buildParams(), page: detailPage.value, limit: detailLimit.value }
+    })
+    detailRows.value = res.data.items || []
+    detailTotal.value = res.data.total || 0
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '加载明细失败')
+  }
+}
+
+function handleTabChange(name) {
+  currentPage.value = 1
+  if (name === 'details') {
+    detailPage.value = 1
+    loadDetails()
+  }
+}
+
+function handleDetailSizeChange() {
+  detailPage.value = 1
+  loadDetails()
+}
+
+function resetFilters() {
+  Object.assign(searchForm, {
+    type: 'month',
+    date: '',
+    month: defaultMonth,
+    start_date: '',
+    end_date: '',
+    department_group: '',
+    team: '',
+    class_name: '',
+    direction: '',
+    old_product_name: '',
+    new_product_name: '',
+    name: '',
+    emp_no: ''
+  })
+  activeTab.value = 'employee'
+  loadData()
+}
+
+function summaryMethod({ columns }) {
+  const rows = dimensionRows.value
+  const sumOf = key => rows.reduce((sum, row) => sum + (Number(row[key]) || 0), 0)
+  return columns.map((column, index) => {
+    if (index === 0) return '合计'
+    const key = column.property
+    if (!key) return ''
+    if (key === 'people') return '-'
+    if (key.endsWith('_rate')) {
+      const base = key.replace('_rate', '_count')
+      const contact = sumOf('contact_count')
+      return contact ? formatRate(sumOf(base) / contact) : '-'
+    }
+    if (
+      key === 'contact_count' ||
+      key.endsWith('_count') ||
+      key === 'call_in_count' ||
+      key === 'call_out_count'
+    ) {
+      return String(sumOf(key))
+    }
+    return ''
+  })
+}
+
+function handleExport() {
+  if (activeTab.value === 'details') {
+    downloadBlob('/old-package-migrations/report/details/export', buildParams(), '旧套餐迁转明细.csv')
+    return
+  }
+  downloadBlob('/old-package-migrations/report/export', {
+    ...buildParams(),
+    dimension: activeTab.value
+  }, '旧套餐迁转报表.csv')
+}
+
+watch(sortedRows, () => {
+  const maxPage = Math.max(1, Math.ceil(sortedRows.value.length / pageSize.value))
+  if (currentPage.value > maxPage) currentPage.value = maxPage
+})
+
+onMounted(loadData)
+</script>
+
+<style scoped>
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.stat-item {
+  flex: 1 1 140px;
+  min-width: 130px;
+  padding: 12px 14px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #fff;
+}
+.stat-item.highlight {
+  border-color: #b3e19d;
+  background: #f0f9eb;
+}
+.stat-rate {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #909399;
+}
+.chart-row {
+  margin-bottom: 16px;
+}
+.chart-card {
+  margin-bottom: 12px;
+}
+</style>

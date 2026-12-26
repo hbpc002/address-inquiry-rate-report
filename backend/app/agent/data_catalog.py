@@ -231,6 +231,20 @@ TABLE_CATALOG = [
         "scenarios": "平台公告、更新日志。",
     },
     {
+        "name": "old_package_migration_records",
+        "label": "旧套餐迁转接触明细",
+        "fields": [
+            "id", "contact_id", "record_date", "month_id", "day_id",
+            "code_contact_direction", "user_code", "create_name", "service_no",
+            "hit_user_info", "hit_old_product", "hit_xs", "old_product_id",
+            "old_product_name", "new_product_id", "new_product_name",
+            "import_batch", "created_at",
+        ],
+        "purpose": "按天上传的旧套餐迁转 T-2 接触明细，用于旧套餐迁转报表的汇总、班组组长展示和明细查询。",
+        "notes": "record_date 由 MONTH_ID(YYYYMM)+DAY_ID(两位日) 派生；唯一键 (record_date, contact_id)，同日重复上传按覆盖更新处理；code_contact_direction 为 呼入/呼出/呼出失败/呼入失败；hit_user_info/hit_old_product/hit_xs 为 0/1 命中标记；migration_count 口径为 hit_old_product=1 且 hit_xs=1；user_code 关联 employees.emp_no 获取班组、部门与组长。",
+        "scenarios": "旧套餐迁转数据上传、按日覆盖、员工/班组/班级/按日/呼入呼出/旧套餐/新套餐维度统计、接触明细及 CSV 导出。",
+    },
+    {
         "name": "field_annotations",
         "label": "字段批注",
         "fields": [
