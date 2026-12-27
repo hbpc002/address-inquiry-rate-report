@@ -15,6 +15,7 @@ export const UI_LABEL_ITEMS = [
   { key: 'old_package_migration_report', label: '旧套餐迁转报表', default: '旧套餐迁转报表' },
   { key: 'reports', label: '考勤报表', default: '考勤报表' },
   { key: 'access_stats', label: '访问统计', default: '访问统计' },
+  { key: 'menu_reports', label: '菜单分组·报表中心', default: '报表中心' },
   { key: 'menu_data', label: '菜单分组·数据管理', default: '数据管理' },
   { key: 'schedules', label: '排班管理', default: '排班管理' },
   { key: 'employees', label: '员工管理', default: '员工管理' },

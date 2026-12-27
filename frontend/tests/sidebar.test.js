@@ -51,6 +51,7 @@ const minimalStubs = {
   UserFilled: { template: '<span class="icon-user-filled" />' },
   Warning: { template: '<span class="icon-warning" />' },
   Management: { template: '<span class="icon-management" />' },
+  ChatDotRound: { template: '<span class="icon-chat-dot-round" />' },
 }
 
 describe('Sidebar Collapse Logic', () => {
@@ -141,10 +142,12 @@ describe('Main.vue Menu Grouping', () => {
   let userStore
 
   const SYSTEM_LABELS = ['系统管理', '用户管理', '角色管理', '工时预警设置', '绩效配置', '字段批注', '营销设置']
-  const DATA_LABELS = ['排班管理', '员工管理', '签到记录', '培训记录', '工作量详单', '营销明细', '开口率明细', '旧套餐迁转数据']
-  const TOP_LEVEL_LABELS = ['排班调度', '团队管理', '营销统计', '开口率报表', '总体营销', '交叉营销日报', '旧套餐迁转报表', '考勤报表', '哟你通通']
-  const SYSTEM_PATHS = ['/system', '/users', '/roles', '/work-hour-settings', '/salary-settings', '/field-annotations', '/marketing-settings']
-  const DATA_PATHS = ['/schedules', '/employees', '/checkins', '/training-records', '/workloads', '/marketing-orders', '/marketing-openings', '/old-package-migrations']
+  const DATA_LABELS = ['排班管理', '员工管理', '签到记录', '培训记录', '工作量详单', '无缝订单', '营销明细', '开口率明细', '旧套餐迁转数据']
+  const REPORT_LABELS = ['排班调度', '团队管理', '宽带营销画像', '营销统计', '开口率报表', '总体营销', '交叉营销日报', '旧套餐迁转报表', '考勤报表', '访问统计']
+  const TOP_LEVEL_LABELS = ['工效仪表盘', '哟你通通']
+  const SYSTEM_PATHS = ['/system', '/users', '/roles', '/department-groups', '/work-hour-settings', '/salary-settings', '/field-annotations', '/marketing-settings']
+  const DATA_PATHS = ['/schedules', '/employees', '/checkins', '/training-records', '/workloads', '/broadband-orders', '/marketing-orders', '/marketing-openings', '/old-package-migrations']
+  const REPORT_PATHS = ['/checkin-report', '/workload-report', '/broadband-report', '/marketing-report', '/marketing-opening-report', '/marketing-overall', '/cross-marketing-report', '/old-package-migration-report', '/reports', '/access-stats']
 
   function submenuByIndex(index) {
     return wrapper.findAll('.el-sub-menu-stub').find(s => s.attributes('data-index') === index)
@@ -182,21 +185,38 @@ describe('Main.vue Menu Grouping', () => {
     })
   }
 
-  it('renders 系统设置 and 数据管理 submenus for admin users', () => {
-    expect(submenuByIndex('system').exists()).toBe(true)
-    expect(submenuByIndex('system').text()).toContain('系统设置')
+  it('renders 报表中心, 数据管理, 系统设置 submenus for admin users', () => {
+    expect(submenuByIndex('reports').exists()).toBe(true)
+    expect(submenuByIndex('reports').text()).toContain('报表中心')
     expect(submenuByIndex('data').exists()).toBe(true)
     expect(submenuByIndex('data').text()).toContain('数据管理')
+    expect(submenuByIndex('system').exists()).toBe(true)
+    expect(submenuByIndex('system').text()).toContain('系统设置')
   })
 
-  it('places 数据管理 above 系统设置 in the menu', () => {
+  it('places submenus in correct order: reports, data, system', () => {
     const menu = wrapper.find('.el-menu-stub')
     const children = menu.element.children
+    const reportsIdx = menuzIndex(children, 'reports')
     const dataIdx = menuzIndex(children, 'data')
     const sysIdx = menuzIndex(children, 'system')
+    expect(reportsIdx).toBeGreaterThanOrEqual(0)
     expect(dataIdx).toBeGreaterThanOrEqual(0)
     expect(sysIdx).toBeGreaterThanOrEqual(0)
+    expect(reportsIdx).toBeLessThan(dataIdx)
     expect(dataIdx).toBeLessThan(sysIdx)
+  })
+
+  it('keeps report pages inside the 报表中心 submenu instead of top level', () => {
+    const reportsMenuText = submenuByIndex('reports').text()
+    for (const label of REPORT_LABELS) {
+      expect(reportsMenuText).toContain(label)
+    }
+
+    const topLevelText = topLevelTextOf(wrapper)
+    for (const label of REPORT_LABELS) {
+      expect(topLevelText).not.toContain(label)
+    }
   })
 
   it('keeps system pages inside the submenu instead of top level', () => {
@@ -232,9 +252,14 @@ describe('Main.vue Menu Grouping', () => {
 
   it('does not bind grouped pages to the top-level router menu', () => {
     const indexes = wrapper.findAll('.el-menu-stub > .el-menu-item-stub').map(i => i.attributes('index'))
-    for (const p of [...SYSTEM_PATHS, ...DATA_PATHS]) {
+    for (const p of [...SYSTEM_PATHS, ...DATA_PATHS, ...REPORT_PATHS]) {
       expect(indexes).not.toContain(p)
     }
+  })
+
+  it('auto-opens the reports submenu on a report page', async () => {
+    await mountAt('/marketing-report')
+    expect(wrapper.find('.el-menu-stub').attributes('data-openeds')).toContain('reports')
   })
 
   it('auto-opens the system submenu on a system page', async () => {
@@ -247,22 +272,32 @@ describe('Main.vue Menu Grouping', () => {
     expect(wrapper.find('.el-menu-stub').attributes('data-openeds')).toContain('data')
   })
 
-  it('does not auto-open any submenu on top-level pages', () => {
+  it('does not auto-open any submenu on dashboard page', () => {
     const opened = wrapper.find('.el-menu-stub').attributes('data-openeds') || ''
+    expect(opened).not.toContain('reports')
     expect(opened).not.toContain('system')
     expect(opened).not.toContain('data')
   })
 
-  it('hides both submenus when the user has no permissions', async () => {
+  it('hides all submenus when the user has no permissions', async () => {
     userStore.user = { is_system: false, permissions: '{}' }
     await wrapper.vm.$nextTick()
     expect(wrapper.findAll('.el-sub-menu-stub').length).toBe(0)
+  })
+
+  it('shows only 报表中心 when only report permissions are granted', async () => {
+    userStore.user = { is_system: false, permissions: JSON.stringify({ 'marketing_report.view': true }) }
+    await wrapper.vm.$nextTick()
+    expect(submenuByIndex('reports').exists()).toBe(true)
+    expect(submenuByIndex('data')).toBeUndefined()
+    expect(submenuByIndex('system')).toBeUndefined()
   })
 
   it('shows only 数据管理 when only data permissions are granted', async () => {
     userStore.user = { is_system: false, permissions: JSON.stringify({ 'employees.view': true }) }
     await wrapper.vm.$nextTick()
     expect(submenuByIndex('data').exists()).toBe(true)
+    expect(submenuByIndex('reports')).toBeUndefined()
     expect(submenuByIndex('system')).toBeUndefined()
   })
 
@@ -270,6 +305,7 @@ describe('Main.vue Menu Grouping', () => {
     userStore.user = { is_system: false, permissions: JSON.stringify({ 'work_hour_settings.view': true }) }
     await wrapper.vm.$nextTick()
     expect(submenuByIndex('system').exists()).toBe(true)
+    expect(submenuByIndex('reports')).toBeUndefined()
     expect(submenuByIndex('data')).toBeUndefined()
   })
 })

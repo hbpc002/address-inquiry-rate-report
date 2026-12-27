@@ -18,6 +18,7 @@ const EXPECTED = [
   ['old_package_migration_report', '旧套餐迁转报表'],
   ['reports', '考勤报表'],
   ['access_stats', '访问统计'],
+  ['menu_reports', '报表中心'],
   ['menu_data', '数据管理'],
   ['schedules', '排班管理'],
   ['employees', '员工管理'],
@@ -36,7 +37,7 @@ const EXPECTED = [
 ]
 
 describe('uiLabels 元数据清单', () => {
-  it('包含全部 31 个菜单可配置项', () => {
+  it('包含全部 32 个菜单可配置项', () => {
     expect(UI_LABEL_ITEMS.map((item) => item.key)).toEqual(EXPECTED.map(([key]) => key))
   })
 

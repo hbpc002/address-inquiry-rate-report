@@ -34,6 +34,7 @@ DEFAULT_UI_LABELS = {
     "old_package_migration_report": "旧套餐迁转报表",
     "reports": "考勤报表",
     "access_stats": "访问统计",
+    "menu_reports": "报表中心",
     "menu_data": "数据管理",
     "schedules": "排班管理",
     "employees": "员工管理",
@@ -69,6 +70,7 @@ class UILabelsIn(BaseModel):
     old_package_migration_report: Optional[str] = None
     reports: Optional[str] = None
     access_stats: Optional[str] = None
+    menu_reports: Optional[str] = None
     menu_data: Optional[str] = None
     schedules: Optional[str] = None
     employees: Optional[str] = None

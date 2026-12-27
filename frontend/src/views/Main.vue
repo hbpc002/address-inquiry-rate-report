@@ -18,46 +18,42 @@
           <el-icon><House /></el-icon>
           <span>{{ ui.labels.dashboard }}</span>
         </el-menu-item>
-        <el-menu-item v-if="userStore.canView('checkin_report')" index="/checkin-report">
-          <el-icon><Tickets /></el-icon>
-          <span>{{ ui.labels.checkin_report }}</span>
-        </el-menu-item>
-        <el-menu-item v-if="userStore.canView('workload_report')" index="/workload-report">
-          <el-icon><DataBoard /></el-icon>
-          <span>{{ ui.labels.workload_report }}</span>
-        </el-menu-item>
-        <el-menu-item v-if="userStore.canView('broadband_report')" index="/broadband-report">
-          <el-icon><DataLine /></el-icon>
-          <span>{{ ui.labels.broadband_report }}</span>
-        </el-menu-item>
-        <el-menu-item v-if="userStore.canView('marketing_report')" index="/marketing-report">
-          <el-icon><DataLine /></el-icon>
-          <span>{{ ui.labels.marketing_report }}</span>
-        </el-menu-item>
-        <el-menu-item v-if="userStore.canView('marketing_opening_report')" index="/marketing-opening-report">
-          <el-icon><DataAnalysis /></el-icon>
-          <span>{{ ui.labels.marketing_opening_report }}</span>
-        </el-menu-item>
-        <el-menu-item v-if="userStore.canView('marketing_overall')" index="/marketing-overall">
-          <el-icon><DataAnalysis /></el-icon>
-          <span>{{ ui.labels.marketing_overall_report }}</span>
-        </el-menu-item>
-        <el-menu-item v-if="userStore.canView('cross_marketing_report')" index="/cross-marketing-report">
-          <el-icon><DataAnalysis /></el-icon>
-          <span>{{ ui.labels.cross_marketing_report }}</span>
-        </el-menu-item>
-        <el-menu-item v-if="userStore.canView('old_package_migration_report')" index="/old-package-migration-report">
-          <el-icon><DataAnalysis /></el-icon>
-          <span>{{ ui.labels.old_package_migration_report }}</span>
-        </el-menu-item>
-        <el-menu-item v-if="userStore.canView('reports')" index="/reports">
-          <el-icon><DataAnalysis /></el-icon>
-          <span>{{ ui.labels.reports }}</span>
-        </el-menu-item>
-        <el-menu-item v-if="userStore.canView('access_stats')" index="/access-stats">
-          <el-icon><View /></el-icon>
-          <span>{{ ui.labels.access_stats }}</span>
-        </el-menu-item>
+        <el-sub-menu v-if="canViewReports" index="reports">
+          <template #title>
+            <el-icon><DataAnalysis /></el-icon>
+            <span>{{ ui.labels.menu_reports }}</span>
+          </template>
+          <el-menu-item v-if="userStore.canView('checkin_report')" index="/checkin-report">
+            <span>{{ ui.labels.checkin_report }}</span>
+          </el-menu-item>
+          <el-menu-item v-if="userStore.canView('workload_report')" index="/workload-report">
+            <span>{{ ui.labels.workload_report }}</span>
+          </el-menu-item>
+          <el-menu-item v-if="userStore.canView('broadband_report')" index="/broadband-report">
+            <span>{{ ui.labels.broadband_report }}</span>
+          </el-menu-item>
+          <el-menu-item v-if="userStore.canView('marketing_report')" index="/marketing-report">
+            <span>{{ ui.labels.marketing_report }}</span>
+          </el-menu-item>
+          <el-menu-item v-if="userStore.canView('marketing_opening_report')" index="/marketing-opening-report">
+            <span>{{ ui.labels.marketing_opening_report }}</span>
+          </el-menu-item>
+          <el-menu-item v-if="userStore.canView('marketing_overall')" index="/marketing-overall">
+            <span>{{ ui.labels.marketing_overall_report }}</span>
+          </el-menu-item>
+          <el-menu-item v-if="userStore.canView('cross_marketing_report')" index="/cross-marketing-report">
+            <span>{{ ui.labels.cross_marketing_report }}</span>
+          </el-menu-item>
+          <el-menu-item v-if="userStore.canView('old_package_migration_report')" index="/old-package-migration-report">
+            <span>{{ ui.labels.old_package_migration_report }}</span>
+          </el-menu-item>
+          <el-menu-item v-if="userStore.canView('reports')" index="/reports">
+            <span>{{ ui.labels.reports }}</span>
+          </el-menu-item>
+          <el-menu-item v-if="userStore.canView('access_stats')" index="/access-stats">
+            <span>{{ ui.labels.access_stats }}</span>
+          </el-menu-item>
+        </el-sub-menu>
         <el-sub-menu v-if="canViewData" index="data">
           <template #title>
             <el-icon><FolderOpened /></el-icon>
@@ -169,7 +165,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
 import { useUiConfigStore } from '../stores/uiConfig'
-import { House, Tickets, DataBoard, DataAnalysis, DataLine, FolderOpened, Setting, Fold, Expand, ChatDotRound, View } from '@element-plus/icons-vue'
+import { House, DataAnalysis, FolderOpened, Setting, Fold, Expand, ChatDotRound } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import AgentLauncher from '@/components/AgentLauncher.vue'
 import { startVisitTracking } from '../utils/visitTracker'
@@ -211,7 +207,24 @@ const DATA_ITEMS = [
 const DATA_PATHS = DATA_ITEMS.map(i => i.path)
 const canViewData = computed(() => DATA_ITEMS.some(i => userStore.canView(i.key)))
 
+const REPORT_ITEMS = [
+  { path: '/checkin-report', key: 'checkin_report' },
+  { path: '/workload-report', key: 'workload_report' },
+  { path: '/broadband-report', key: 'broadband_report' },
+  { path: '/broadband-compare', key: 'broadband_report' },
+  { path: '/marketing-report', key: 'marketing_report' },
+  { path: '/marketing-opening-report', key: 'marketing_opening_report' },
+  { path: '/marketing-overall', key: 'marketing_overall' },
+  { path: '/cross-marketing-report', key: 'cross_marketing_report' },
+  { path: '/old-package-migration-report', key: 'old_package_migration_report' },
+  { path: '/reports', key: 'reports' },
+  { path: '/access-stats', key: 'access_stats' },
+]
+const REPORT_PATHS = REPORT_ITEMS.map(i => i.path)
+const canViewReports = computed(() => REPORT_ITEMS.some(i => userStore.canView(i.key)))
+
 const openedMenus = computed(() => {
+  if (REPORT_PATHS.includes(activeMenu.value)) return ['reports']
   if (SYSTEM_PATHS.includes(activeMenu.value)) return ['system']
   if (DATA_PATHS.includes(activeMenu.value)) return ['data']
   return []
@@ -265,7 +278,8 @@ async function handleChangePwd() {
 .el-aside {
   background-color: #304156;
   transition: width 0.3s ease;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .logo {
