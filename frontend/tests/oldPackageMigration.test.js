@@ -196,18 +196,21 @@ describe('旧套餐迁转报表页', () => {
     expect(wrapper.text()).toContain('旧套餐迁转报表')
   })
 
-  it('切换接触明细并加载分页数据', async () => {
+  it('不展示接触明细且不请求明细接口', async () => {
     const wrapper = await mountReport()
     const state = wrapper.vm.$.setupState
-    state.handleTabChange('details')
-    await flushPromises()
-    expect(api.get).toHaveBeenCalledWith('/old-package-migrations/report/details', {
-      params: expect.objectContaining({ page: 1, limit: 20 })
+    expect(wrapper.text()).not.toContain('接触明细')
+    expect(state.activeTab).toBe('employee')
+    expect(api.get).not.toHaveBeenCalledWith(
+      '/old-package-migrations/report/details',
+      expect.anything()
+    )
+    expect(api.get).toHaveBeenCalledWith('/old-package-migrations/report', {
+      params: expect.objectContaining({ year_month: expect.any(String) })
     })
-    expect(state.detailRows).toHaveLength(1)
   })
 
-  it('导出当前维度与明细', async () => {
+  it('导出当前维度', async () => {
     const wrapper = await mountReport()
     const state = wrapper.vm.$.setupState
     state.activeTab = 'team'
@@ -216,13 +219,6 @@ describe('旧套餐迁转报表页', () => {
       '/old-package-migrations/report/export',
       expect.objectContaining({ year_month: expect.any(String), dimension: 'team' }),
       '旧套餐迁转报表.csv'
-    )
-    state.activeTab = 'details'
-    state.handleExport()
-    expect(downloadBlob).toHaveBeenCalledWith(
-      '/old-package-migrations/report/details/export',
-      { year_month: expect.any(String) },
-      '旧套餐迁转明细.csv'
     )
   })
 })

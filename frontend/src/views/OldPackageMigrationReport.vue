@@ -5,7 +5,7 @@
         <div class="card-header">
           <span>{{ ui.labels.old_package_migration_report }}</span>
           <el-button v-if="userStore.hasPermission('old_package_migration_report.export')" type="success" size="small" @click="handleExport">
-            {{ activeTab === 'details' ? '导出当前明细' : '导出当前维度' }}
+            导出当前维度
           </el-button>
         </div>
       </template>
@@ -94,7 +94,7 @@
         </div>
       </el-row>
 
-      <el-row v-if="activeTab !== 'details' && result.teams.length" :gutter="16" class="chart-row">
+      <el-row v-if="result.teams.length" :gutter="16" class="chart-row">
         <el-col :xs="24" :lg="12">
           <el-card shadow="hover" class="chart-card">
             <Echart :options="teamChartOptions" height="300px" />
@@ -115,11 +115,9 @@
         <el-tab-pane label="呼入呼出" name="direction" />
         <el-tab-pane label="旧套餐" name="old_product" />
         <el-tab-pane label="新套餐" name="new_product" />
-        <el-tab-pane label="接触明细" name="details" />
       </el-tabs>
 
-      <template v-if="activeTab !== 'details'">
-        <el-table :data="pagedRows" border stripe max-height="calc(100vh - 520px)" show-summary :summary-method="summaryMethod">
+      <el-table :data="pagedRows" border stripe max-height="calc(100vh - 520px)" show-summary :summary-method="summaryMethod">
           <template v-if="activeTab === 'employee'">
             <el-table-column prop="user_code" label="客服工号" width="120" />
             <el-table-column prop="name" label="姓名" width="90" />
@@ -188,43 +186,6 @@
           layout="total, sizes, prev, pager, next, jumper"
           style="margin-top: 15px; justify-content: flex-end"
         />
-      </template>
-
-      <template v-else>
-        <el-table :data="detailRows" border stripe max-height="calc(100vh - 520px)">
-          <el-table-column prop="record_date" label="数据日期" width="110" />
-          <el-table-column prop="contact_id" label="接触ID" min-width="170" show-overflow-tooltip />
-          <el-table-column prop="code_contact_direction" label="呼入呼出" width="100" />
-          <el-table-column prop="user_code" label="客服工号" width="110" />
-          <el-table-column prop="name" label="姓名" width="90" />
-          <el-table-column prop="team" label="班组" min-width="120" show-overflow-tooltip />
-          <el-table-column prop="leader" label="组长" width="90" show-overflow-tooltip />
-          <el-table-column prop="service_no" label="业务号码" min-width="130" show-overflow-tooltip />
-          <el-table-column label="宽表命中" width="90">
-            <template #default="{ row }">{{ row.hit_user_info ? '是' : '否' }}</template>
-          </el-table-column>
-          <el-table-column label="旧产品命中" width="100">
-            <template #default="{ row }">{{ row.hit_old_product ? '是' : '否' }}</template>
-          </el-table-column>
-          <el-table-column label="直办命中" width="90">
-            <template #default="{ row }">{{ row.hit_xs ? '是' : '否' }}</template>
-          </el-table-column>
-          <el-table-column prop="old_product_name" label="旧产品" min-width="130" show-overflow-tooltip />
-          <el-table-column prop="new_product_name" label="新产品" min-width="130" show-overflow-tooltip />
-          <el-table-column prop="import_batch" label="批次" width="90" />
-        </el-table>
-        <el-pagination
-          v-if="detailTotal > 0"
-          v-model:current-page="detailPage"
-          v-model:page-size="detailLimit"
-          :page-sizes="[10, 20, 50, 100]"
-          :total="detailTotal"
-          layout="total, sizes, prev, pager, next, jumper"
-          style="margin-top: 15px; justify-content: flex-end"
-          @current-change="loadDetails"
-          @size-change="handleDetailSizeChange"
-        />
-      </template>
     </el-card>
   </div>
 </template>
@@ -297,10 +258,6 @@ const currentPage = ref(1)
 const pageSize = ref(20)
 const sortProp = ref('')
 const sortOrder = ref('')
-const detailRows = ref([])
-const detailPage = ref(1)
-const detailLimit = ref(20)
-const detailTotal = ref(0)
 
 const dimensionKey = computed(() => ({
   employee: 'employees',
@@ -313,7 +270,7 @@ const dimensionKey = computed(() => ({
 }[activeTab.value]))
 
 const dimensionRows = computed(() => {
-  if (activeTab.value === 'details' || !dimensionKey.value) return []
+  if (!dimensionKey.value) return []
   return result.value[dimensionKey.value] || []
 })
 
@@ -427,37 +384,13 @@ async function loadData() {
     Object.assign(stats, res.data.stats || {})
     result.value = res.data
     Object.assign(options, res.data.options || {})
-    if (activeTab.value === 'details') {
-      await loadDetails()
-    }
   } catch (e) {
     ElMessage.error(e.response?.data?.detail || '加载失败')
   }
 }
 
-async function loadDetails() {
-  try {
-    const res = await api.get('/old-package-migrations/report/details', {
-      params: { ...buildParams(), page: detailPage.value, limit: detailLimit.value }
-    })
-    detailRows.value = res.data.items || []
-    detailTotal.value = res.data.total || 0
-  } catch (e) {
-    ElMessage.error(e.response?.data?.detail || '加载明细失败')
-  }
-}
-
-function handleTabChange(name) {
+function handleTabChange() {
   currentPage.value = 1
-  if (name === 'details') {
-    detailPage.value = 1
-    loadDetails()
-  }
-}
-
-function handleDetailSizeChange() {
-  detailPage.value = 1
-  loadDetails()
 }
 
 function resetFilters() {
@@ -506,10 +439,6 @@ function summaryMethod({ columns }) {
 }
 
 function handleExport() {
-  if (activeTab.value === 'details') {
-    downloadBlob('/old-package-migrations/report/details/export', buildParams(), '旧套餐迁转明细.csv')
-    return
-  }
   downloadBlob('/old-package-migrations/report/export', {
     ...buildParams(),
     dimension: activeTab.value

@@ -404,6 +404,7 @@ def _load_records(
     hit_user_info: Optional[str] = None,
     hit_old_product: Optional[str] = None,
     hit_xs: Optional[str] = None,
+    ordered: bool = True,
 ) -> List[OldPackageMigrationRecord]:
     query = _base_query(db, current_user, module)
     if start:
@@ -434,6 +435,8 @@ def _load_records(
         flag = _flag_filter(value)
         if flag is not None:
             query = query.filter(field.is_(flag))
+    if not ordered:
+        return query.all()
     return query.order_by(
         OldPackageMigrationRecord.record_date.desc(),
         OldPackageMigrationRecord.id.desc(),
@@ -824,10 +827,6 @@ def _compute_report(
     filters: Dict[str, Any],
     current_user: dict,
 ) -> Dict[str, Any]:
-    rows, emps, resolve_group, leader_map = _filtered_rows(
-        db, current_user, "old_package_migration_report", start, end, filters
-    )
-    all_meta = []
     all_records = _load_records(
         db,
         current_user,
@@ -844,31 +843,17 @@ def _compute_report(
         hit_user_info=filters.get("hit_user_info"),
         hit_old_product=filters.get("hit_old_product"),
         hit_xs=filters.get("hit_xs"),
+        ordered=False,
     )
-    for record in all_records:
-        emp = emps.get(_norm_emp_no(record.user_code))
-        all_meta.append((record, _record_meta(record, emp)))
+    emps = _emp_map(db)
+    department_groups, resolve_group = build_department_group_context(db)
+    leader_map = build_team_leader_map(emps.values())
 
-    options = {
-        "teams": sorted(
-            {meta["team"] for _record, meta in all_meta if meta["team"] and meta["team"] != UNASSIGNED_TEAM}
-        ),
-        "classes": sorted(
-            {
-                meta["class_name"]
-                for _record, meta in all_meta
-                if meta["class_name"] and meta["class_name"] != UNASSIGNED_TEAM
-            }
-        ),
-        "department_groups": build_department_group_context(db)[0],
-        "directions": sorted({record.code_contact_direction for record in all_records if record.code_contact_direction}),
-        "old_products": sorted(
-            {record.old_product_name for record in all_records if record.old_product_name}
-        ),
-        "new_products": sorted(
-            {record.new_product_name for record in all_records if record.new_product_name}
-        ),
-    }
+    option_teams = set()
+    option_classes = set()
+    option_directions = set()
+    option_old_products = set()
+    option_new_products = set()
 
     employees: Dict[str, Dict[str, Any]] = {}
     teams: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
@@ -879,7 +864,22 @@ def _compute_report(
     new_products: Dict[Tuple[str, str], Dict[str, Any]] = {}
     total_bucket = _new_bucket()
 
-    for record, emp, meta in rows:
+    for record in all_records:
+        emp = emps.get(_norm_emp_no(record.user_code))
+        meta = _record_meta(record, emp)
+        if meta["team"] and meta["team"] != UNASSIGNED_TEAM:
+            option_teams.add(meta["team"])
+        if meta["class_name"] and meta["class_name"] != UNASSIGNED_TEAM:
+            option_classes.add(meta["class_name"])
+        if record.code_contact_direction:
+            option_directions.add(record.code_contact_direction)
+        if record.old_product_name:
+            option_old_products.add(record.old_product_name)
+        if record.new_product_name:
+            option_new_products.add(record.new_product_name)
+        if not _matches_employee_filters(record, emp, meta, filters, resolve_group):
+            continue
+
         user_code_key = _norm_emp_no(record.user_code) or UNASSIGNED_EMP
         dept_group = resolve_group(meta["dept"])
         emp_bucket = employees.setdefault(
@@ -952,6 +952,15 @@ def _compute_report(
         _bucket_add(new_bucket, record)
 
         _bucket_add(total_bucket, record)
+
+    options = {
+        "teams": sorted(option_teams),
+        "classes": sorted(option_classes),
+        "department_groups": department_groups,
+        "directions": sorted(option_directions),
+        "old_products": sorted(option_old_products),
+        "new_products": sorted(option_new_products),
+    }
 
     def finalize_items(mapping, extra_fields=()):
         items = []
