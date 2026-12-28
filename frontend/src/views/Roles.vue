@@ -56,114 +56,208 @@
       </el-table>
     </el-card>
 
-    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑角色' : '新增角色'" width="860px">
-      <el-form :model="form" label-width="90px">
-        <el-form-item label="角色名称">
-          <el-input v-model="form.name" :disabled="isEdit" />
-        </el-form-item>
-        <el-form-item label="描述">
-          <el-input v-model="form.description" />
-        </el-form-item>
-        <el-form-item label="数据范围">
-          <el-radio-group v-model="form.data_scope">
-            <el-radio value="all">全部数据</el-radio>
-            <el-radio value="dept">仅本部门数据</el-radio>
-          </el-radio-group>
-          <div class="form-tip">
-            “仅本部门数据”需要同时在用户管理中给用户填写所属部门，按部门路径前缀匹配。
-          </div>
-        </el-form-item>
-        <el-form-item label="员工编辑范围">
-          <el-radio-group v-model="form.employee_write_scope">
-            <el-radio value="dept">仅本部门员工</el-radio>
-            <el-radio value="all">全部员工</el-radio>
-          </el-radio-group>
-          <div class="form-tip">
-            该配置只影响新增、编辑、删除、导入员工；查看范围由上面的页面数据范围控制。
-          </div>
-        </el-form-item>
-        <el-form-item label="页面数据范围">
-          <el-table :data="scopeModuleRows" border size="small" style="width: 100%">
-            <el-table-column prop="label" label="页面" width="150" />
-            <el-table-column label="数据范围">
-              <template #default="{ row }">
-                <el-radio-group v-model="form.data_scope_config[row.key]" size="small">
-                  <el-radio value="">跟随默认</el-radio>
-                  <el-radio value="all">全部数据</el-radio>
-                  <el-radio value="dept">本部门数据</el-radio>
-                </el-radio-group>
-              </template>
-            </el-table-column>
-          </el-table>
-          <div class="form-tip">
-            例如全局设为“本部门数据”，再把“总体营销”单独设为“全部数据”。
-          </div>
-        </el-form-item>
-        <el-form-item label="访问统计页面">
-          <el-select
-            v-model="form.data_scope_config.access_stats_pages"
-            multiple
-            filterable
-            clearable
-            placeholder="不选择表示全部页面"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="page in accessStatsPageOptions"
-              :key="page.value"
-              :label="page.label"
-              :value="page.value"
-            />
-          </el-select>
-          <div class="form-tip">
-            限制该角色在“访问统计”中能查看哪些页面的数据；留空表示全部页面。
-          </div>
-        </el-form-item>
-        <el-form-item label="权限">
-          <div style="margin-bottom: 12px">
-            <el-checkbox :indeterminate="isIndeterminate" :model-value="checkAll" @change="handleCheckAll">全选所有权限</el-checkbox>
-          </div>
-          <div v-for="group in permissionGroups" :key="group.group" class="permission-group">
-            <div class="permission-group-header">
-              <span class="permission-group-title">{{ group.group }}</span>
-              <el-checkbox
-                :indeterminate="isPermissionGroupIndeterminate(group)"
-                :model-value="isPermissionGroupAllChecked(group)"
-                @change="val => handlePermissionGroupCheckAll(group, val)"
-                size="small"
-              >全选本组</el-checkbox>
-            </div>
-            <el-card
-              v-for="page in group.pages"
-              :key="page.pageKey"
-              shadow="hover"
-              body-style="padding: 12px"
-              class="permission-page-card"
-            >
-              <template #header>
-                <div class="permission-page-header">
-                  <span class="permission-page-title">{{ page.label }}</span>
-                  <el-checkbox
-                    :indeterminate="isGroupIndeterminate(page.pageKey)"
-                    :model-value="isGroupAllChecked(page.pageKey)"
-                    @change="val => handleGroupCheckAll(page.pageKey, val)"
-                    size="small"
-                  >全选</el-checkbox>
-                </div>
-              </template>
-              <el-checkbox-group v-model="form.permissions">
-                <el-checkbox
-                  v-for="(label, action) in page.permissions"
-                  :key="`${page.pageKey}.${action}`"
-                  :label="`${page.pageKey}.${action}`"
+    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑角色' : '新增角色'" width="960px" class="role-dialog">
+      <el-form :model="form" label-width="96px" class="role-form">
+        <el-tabs v-model="activeTab" class="role-tabs">
+          <el-tab-pane label="基本信息" name="basic">
+            <el-form-item label="角色名称">
+              <el-input v-model="form.name" :disabled="isEdit" maxlength="50" show-word-limit />
+            </el-form-item>
+            <el-form-item label="描述">
+              <el-input v-model="form.description" />
+            </el-form-item>
+          </el-tab-pane>
+
+          <el-tab-pane label="数据范围" name="scope">
+            <el-form-item label="数据范围">
+              <el-radio-group v-model="form.data_scope">
+                <el-radio value="all">全部数据</el-radio>
+                <el-radio value="dept">仅本部门数据</el-radio>
+              </el-radio-group>
+              <div class="form-tip">
+                “仅本部门数据”需要同时在用户管理中给用户填写所属部门，按部门路径前缀匹配。
+              </div>
+            </el-form-item>
+            <el-form-item label="员工编辑范围">
+              <el-radio-group v-model="form.employee_write_scope">
+                <el-radio value="dept">仅本部门员工</el-radio>
+                <el-radio value="all">全部员工</el-radio>
+              </el-radio-group>
+              <div class="form-tip">
+                该配置只影响新增、编辑、删除、导入员工；查看范围由上面的页面数据范围控制。
+              </div>
+            </el-form-item>
+            <el-form-item label="页面数据范围">
+              <el-table :data="scopeModuleRows" border size="small" style="width: 100%">
+                <el-table-column prop="label" label="页面" width="150" />
+                <el-table-column label="数据范围">
+                  <template #default="{ row }">
+                    <el-radio-group v-model="form.data_scope_config[row.key]" size="small">
+                      <el-radio value="">跟随默认</el-radio>
+                      <el-radio value="all">全部数据</el-radio>
+                      <el-radio value="dept">本部门数据</el-radio>
+                    </el-radio-group>
+                  </template>
+                </el-table-column>
+              </el-table>
+              <div class="form-tip">
+                例如全局设为“本部门数据”，再把“总体营销”单独设为“全部数据”。
+              </div>
+            </el-form-item>
+            <el-form-item label="访问统计页面">
+              <el-select
+                v-model="form.data_scope_config.access_stats_pages"
+                multiple
+                filterable
+                clearable
+                placeholder="不选择表示全部页面"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="page in accessStatsPageOptions"
+                  :key="page.value"
+                  :label="page.label"
+                  :value="page.value"
+                />
+              </el-select>
+              <div class="form-tip">
+                限制该角色在“访问统计”中能查看哪些页面的数据；留空表示全部页面。
+              </div>
+            </el-form-item>
+          </el-tab-pane>
+
+          <el-tab-pane name="permissions">
+            <template #label>
+              <span class="permission-tab-label">
+                <span>权限配置</span>
+                <el-tag
                   size="small"
+                  effect="plain"
+                  :type="allKeys.length > 0 && selectedPermissionCount === allKeys.length ? 'success' : 'info'"
                 >
-                  {{ label }}
-                </el-checkbox>
-              </el-checkbox-group>
-            </el-card>
-          </div>
-        </el-form-item>
+                  {{ selectedPermissionCount }}/{{ allKeys.length }}
+                </el-tag>
+              </span>
+            </template>
+
+            <div class="permission-panel">
+              <div class="permission-toolbar">
+                <div class="permission-toolbar-left">
+                  <el-input
+                    v-model="permissionSearch"
+                    placeholder="搜索页面或权限名称"
+                    clearable
+                    class="permission-search"
+                  >
+                    <template #prefix>
+                      <el-icon><Search /></el-icon>
+                    </template>
+                  </el-input>
+                  <el-checkbox v-model="onlySelected">仅看已选</el-checkbox>
+                </div>
+                <div class="permission-toolbar-right">
+                  <span class="permission-selected-count">
+                    已选 {{ selectedPermissionCount }} / {{ allKeys.length }} 项
+                  </span>
+                  <el-checkbox
+                    :indeterminate="isIndeterminate"
+                    :model-value="checkAll"
+                    :disabled="allKeys.length === 0"
+                    @change="handleCheckAll"
+                  >全选所有权限</el-checkbox>
+                  <el-button
+                    link
+                    type="danger"
+                    :disabled="selectedPermissionCount === 0"
+                    @click="handleClearAll"
+                  >清空</el-button>
+                </div>
+              </div>
+
+              <div class="permission-workspace">
+                <aside class="permission-sidebar">
+                  <div class="permission-sidebar-title">权限分组</div>
+                  <button
+                    v-for="item in permissionGroupNav"
+                    :key="item.key"
+                    type="button"
+                    class="permission-group-nav-item"
+                    :class="{ active: permissionGroupFilter === item.key }"
+                    @click="permissionGroupFilter = item.key"
+                  >
+                    <span class="permission-group-nav-label">{{ item.label }}</span>
+                    <span class="permission-group-nav-count">{{ item.selected }}/{{ item.total }}</span>
+                  </button>
+                </aside>
+
+                <div class="permission-main">
+                  <div class="permission-list">
+                    <el-empty
+                      v-if="!visiblePermissionGroups.length"
+                      description="没有匹配的权限"
+                      :image-size="72"
+                    />
+                    <div
+                      v-for="group in visiblePermissionGroups"
+                      :key="group.group"
+                      class="permission-group-block"
+                    >
+                      <div class="permission-group-header">
+                        <div class="permission-group-heading">
+                          <span class="permission-group-title">{{ group.group }}</span>
+                          <span class="permission-group-count">
+                            {{ getPermissionGroupSelectedCount(group) }}/{{ getPermissionGroupKeys(group).length }}
+                          </span>
+                        </div>
+                        <el-checkbox
+                          :indeterminate="isPermissionGroupIndeterminate(group)"
+                          :model-value="isPermissionGroupAllChecked(group)"
+                          @change="val => handlePermissionGroupCheckAll(group, val)"
+                          size="small"
+                        >全选本组</el-checkbox>
+                      </div>
+
+                      <div class="permission-page-list">
+                        <div
+                          v-for="page in group.pages"
+                          :key="page.pageKey"
+                          class="permission-page-row"
+                        >
+                          <div class="permission-page-info">
+                            <el-checkbox
+                              :indeterminate="isGroupIndeterminate(page.pageKey)"
+                              :model-value="isGroupAllChecked(page.pageKey)"
+                              @change="val => handleGroupCheckAll(page.pageKey, val)"
+                              size="small"
+                            >
+                              <span class="permission-page-title">{{ page.label }}</span>
+                            </el-checkbox>
+                            <span class="permission-page-count">
+                              {{ getPageSelectedCount(page.pageKey) }}/{{ getGroupKeys(page.pageKey).length }}
+                            </span>
+                          </div>
+                          <el-checkbox-group
+                            v-model="form.permissions"
+                            class="permission-action-group"
+                          >
+                            <el-checkbox
+                              v-for="(label, action) in page.permissions"
+                              :key="`${page.pageKey}.${action}`"
+                              :label="`${page.pageKey}.${action}`"
+                              size="small"
+                            >
+                              {{ label }}
+                            </el-checkbox>
+                          </el-checkbox-group>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </el-tab-pane>
+        </el-tabs>
       </el-form>
       <template #footer>
         <el-button data-track-key="roles.cancel" data-track-label="取消" @click="dialogVisible = false">取消</el-button>
@@ -201,12 +295,20 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { api } from '../stores/user'
 import { useUserStore } from '../stores/user'
 import { useUiConfigStore } from '../stores/uiConfig'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { PERMISSION_REGISTRY, getAllPermissionKeys, DATA_SCOPE_MODULES } from '../permissions'
+import { Search } from '@element-plus/icons-vue'
+import {
+  PERMISSION_REGISTRY,
+  getAllPermissionKeys,
+  DATA_SCOPE_MODULES,
+  getPermissionGroups,
+  filterPermissionGroups,
+  setPermissionKeys,
+} from '../permissions'
 import { getTrackablePages } from '../router'
 
 const userStore = useUserStore()
@@ -216,6 +318,10 @@ const registry = ref(PERMISSION_REGISTRY)
 const tableData = ref([])
 const dialogVisible = ref(false)
 const isEdit = ref(false)
+const activeTab = ref('basic')
+const permissionSearch = ref('')
+const permissionGroupFilter = ref('all')
+const onlySelected = ref(false)
 const form = reactive({ id: null, name: '', description: '', data_scope: 'all', employee_write_scope: 'dept', data_scope_config: {}, permissions: [] })
 const scopeModuleRows = Object.entries(DATA_SCOPE_MODULES).map(([key, label]) => ({ key, label }))
 const accessStatsPageOptions = getTrackablePages()
@@ -236,22 +342,60 @@ const allKeys = computed(() => {
   return keys.length ? keys : getAllPermissionKeys()
 })
 
-const permissionGroups = computed(() => {
-  const groups = new Map()
-  const pages = Object.entries(registry.value).sort((a, b) => (a[1].order || 0) - (b[1].order || 0))
-  for (const [pageKey, pageInfo] of pages) {
-    const groupName = pageInfo.group || '其他'
-    if (!groups.has(groupName)) groups.set(groupName, [])
-    groups.get(groupName).push({ pageKey, ...pageInfo })
+const permissionGroups = computed(() => getPermissionGroups(registry.value))
+
+const selectedKeySet = computed(() => new Set(form.permissions))
+const selectedPermissionCount = computed(() =>
+  allKeys.value.filter(key => selectedKeySet.value.has(key)).length
+)
+
+const permissionGroupNav = computed(() => {
+  const nav = [{
+    key: 'all',
+    label: '全部权限',
+    selected: selectedPermissionCount.value,
+    total: allKeys.value.length,
+  }]
+  for (const group of permissionGroups.value) {
+    const keys = getPermissionGroupKeys(group)
+    nav.push({
+      key: group.group,
+      label: group.group,
+      selected: keys.filter(key => selectedKeySet.value.has(key)).length,
+      total: keys.length,
+    })
   }
-  return Array.from(groups.entries()).map(([group, pages]) => ({ group, pages }))
+  return nav
 })
 
-const checkAll = computed(() => allKeys.value.length > 0 && form.permissions.length === allKeys.value.length)
-const isIndeterminate = computed(() => form.permissions.length > 0 && form.permissions.length < allKeys.value.length)
+const filteredPermissionGroups = computed(() => filterPermissionGroups(permissionGroups.value, {
+  search: permissionSearch.value,
+  onlySelected: onlySelected.value,
+  selectedKeys: form.permissions,
+}))
+
+const visiblePermissionGroups = computed(() => {
+  if (permissionGroupFilter.value === 'all') return filteredPermissionGroups.value
+  return filteredPermissionGroups.value.filter(group => group.group === permissionGroupFilter.value)
+})
+
+watch(permissionSearch, (value) => {
+  if (String(value || '').trim()) permissionGroupFilter.value = 'all'
+})
+
+const checkAll = computed(() =>
+  allKeys.value.length > 0 && selectedPermissionCount.value === allKeys.value.length
+)
+const isIndeterminate = computed(() =>
+  selectedPermissionCount.value > 0 && selectedPermissionCount.value < allKeys.value.length
+)
 
 function handleCheckAll(val) {
   form.permissions = val ? [...allKeys.value] : []
+}
+
+function handleClearAll() {
+  form.permissions = []
 }
 
 function parsePermissions(permissions) {
@@ -288,50 +432,53 @@ function getGroupKeys(pageKey) {
   return Object.keys(pageInfo.permissions).map(a => `${pageKey}.${a}`)
 }
 
+function getPageSelectedCount(pageKey) {
+  return getGroupKeys(pageKey).filter(key => selectedKeySet.value.has(key)).length
+}
+
 function isGroupAllChecked(pageKey) {
   const groupKeys = getGroupKeys(pageKey)
-  return groupKeys.length > 0 && groupKeys.every(k => form.permissions.includes(k))
+  return groupKeys.length > 0 && groupKeys.every(k => selectedKeySet.value.has(k))
 }
 
 function isGroupIndeterminate(pageKey) {
   const groupKeys = getGroupKeys(pageKey)
-  const checkedCount = groupKeys.filter(k => form.permissions.includes(k)).length
+  const checkedCount = groupKeys.filter(k => selectedKeySet.value.has(k)).length
   return checkedCount > 0 && checkedCount < groupKeys.length
 }
 
 function handleGroupCheckAll(pageKey, checked) {
-  const groupKeys = getGroupKeys(pageKey)
-  if (checked) {
-    const toAdd = groupKeys.filter(k => !form.permissions.includes(k))
-    form.permissions.push(...toAdd)
-  } else {
-    form.permissions = form.permissions.filter(k => !groupKeys.includes(k))
-  }
+  form.permissions = setPermissionKeys(form.permissions, getGroupKeys(pageKey), checked)
 }
 
 function getPermissionGroupKeys(group) {
   return group.pages.flatMap(page => getGroupKeys(page.pageKey))
 }
 
+function getPermissionGroupSelectedCount(group) {
+  return getPermissionGroupKeys(group).filter(key => selectedKeySet.value.has(key)).length
+}
+
 function isPermissionGroupAllChecked(group) {
   const keys = getPermissionGroupKeys(group)
-  return keys.length > 0 && keys.every(k => form.permissions.includes(k))
+  return keys.length > 0 && keys.every(k => selectedKeySet.value.has(k))
 }
 
 function isPermissionGroupIndeterminate(group) {
   const keys = getPermissionGroupKeys(group)
-  const checkedCount = keys.filter(k => form.permissions.includes(k)).length
+  const checkedCount = keys.filter(k => selectedKeySet.value.has(k)).length
   return checkedCount > 0 && checkedCount < keys.length
 }
 
 function handlePermissionGroupCheckAll(group, checked) {
-  const keys = getPermissionGroupKeys(group)
-  if (checked) {
-    const toAdd = keys.filter(k => !form.permissions.includes(k))
-    form.permissions.push(...toAdd)
-  } else {
-    form.permissions = form.permissions.filter(k => !keys.includes(k))
-  }
+  form.permissions = setPermissionKeys(form.permissions, getPermissionGroupKeys(group), checked)
+}
+
+function resetPermissionView() {
+  activeTab.value = 'basic'
+  permissionSearch.value = ''
+  permissionGroupFilter.value = 'all'
+  onlySelected.value = false
 }
 
 function formatUserLabel(user) {
@@ -371,6 +518,7 @@ function handleAdd() {
     permissions: [...allKeys.value],
   })
   isEdit.value = false
+  resetPermissionView()
   dialogVisible.value = true
 }
 
@@ -386,6 +534,7 @@ function handleEdit(row) {
     permissions: Object.keys(perms),
   })
   isEdit.value = true
+  resetPermissionView()
   dialogVisible.value = true
 }
 
@@ -512,9 +661,139 @@ onMounted(async () => {
   line-height: 1.6;
 }
 
-.permission-group {
+.permission-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.permission-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.permission-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.permission-toolbar-left,
+.permission-toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.permission-search {
+  width: 240px;
+}
+
+.permission-selected-count {
+  color: #606266;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.permission-toolbar :deep(.el-checkbox) {
+  margin-right: 0;
+}
+
+.permission-workspace {
+  display: flex;
+  height: 460px;
+  max-height: calc(100vh - 270px);
+  min-height: 320px;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #e4e7ed;
+  border-radius: 6px;
+}
+
+.permission-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 4px;
+  width: 176px;
+  padding: 10px 8px;
+  overflow-y: auto;
+  background: #fafafa;
+  border-right: 1px solid #ebeef5;
+}
+
+.permission-sidebar-title {
+  padding: 2px 10px 8px;
+  color: #909399;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.permission-group-nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   width: 100%;
-  margin-bottom: 16px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #606266;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.permission-group-nav-item:hover {
+  background: #f0f2f5;
+}
+
+.permission-group-nav-item.active {
+  background: #ecf5ff;
+  color: #409eff;
+  font-weight: 500;
+}
+
+.permission-group-nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.permission-group-nav-count {
+  flex-shrink: 0;
+  color: #909399;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.permission-group-nav-item.active .permission-group-nav-count {
+  color: #409eff;
+}
+
+.permission-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background: #fff;
+}
+
+.permission-list {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 16px;
+  overflow-y: auto;
+}
+
+.permission-group-block + .permission-group-block {
+  margin-top: 16px;
 }
 
 .permission-group-header {
@@ -527,22 +806,148 @@ onMounted(async () => {
   border-radius: 4px;
 }
 
-.permission-group-title {
-  font-weight: bold;
-  color: #303133;
-}
-
-.permission-page-card {
-  margin-bottom: 8px;
-}
-
-.permission-page-header {
+.permission-group-heading {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.permission-group-title {
+  color: #303133;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.permission-group-count {
+  color: #909399;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.permission-group-header :deep(.el-checkbox) {
+  margin-right: 0;
+}
+
+.permission-page-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.permission-page-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #f0f2f5;
+}
+
+.permission-page-row:last-child {
+  border-bottom: none;
+}
+
+.permission-page-row:hover {
+  background: #fafcff;
+}
+
+.permission-page-info {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  width: 158px;
+  min-height: 28px;
+}
+
+.permission-page-info :deep(.el-checkbox) {
+  height: auto;
+  margin-right: 0;
+}
+
+.permission-page-info :deep(.el-checkbox__label) {
+  padding-left: 6px;
 }
 
 .permission-page-title {
-  font-weight: bold;
+  color: #303133;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.permission-page-count {
+  flex-shrink: 0;
+  color: #909399;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.permission-action-group {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  min-width: 0;
+}
+
+.permission-action-group :deep(.el-checkbox) {
+  height: 28px;
+  margin-right: 16px;
+}
+
+.permission-action-group :deep(.el-checkbox__label) {
+  font-size: 13px;
+}
+
+.permission-list :deep(.el-empty) {
+  padding: 24px 0;
+}
+
+@media (max-width: 768px) {
+  .permission-toolbar-left,
+  .permission-toolbar-right {
+    width: 100%;
+  }
+
+  .permission-search {
+    flex: 1;
+    min-width: 180px;
+  }
+
+  .permission-workspace {
+    flex-direction: column;
+    height: auto;
+    max-height: none;
+  }
+
+  .permission-sidebar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    width: 100%;
+    padding: 8px;
+    border-right: none;
+    border-bottom: 1px solid #ebeef5;
+  }
+
+  .permission-sidebar-title {
+    display: none;
+  }
+
+  .permission-group-nav-item {
+    width: auto;
+  }
+
+  .permission-list {
+    max-height: 50vh;
+  }
+
+  .permission-page-row {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .permission-page-info {
+    width: 100%;
+  }
 }
 </style>

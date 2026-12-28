@@ -326,15 +326,67 @@ export function permissionLabel(key) {
   return `${pageInfo.label} - ${actionLabel}`
 }
 
-export function getPermissionGroups() {
+export function getPermissionGroups(registry = PERMISSION_REGISTRY) {
   const groups = new Map()
-  const pages = Object.entries(PERMISSION_REGISTRY).sort((a, b) => (a[1].order || 0) - (b[1].order || 0))
+  const pages = Object.entries(registry).sort((a, b) => (a[1].order || 0) - (b[1].order || 0))
   for (const [pageKey, pageInfo] of pages) {
     const groupName = pageInfo.group || '其他'
     if (!groups.has(groupName)) groups.set(groupName, [])
     groups.get(groupName).push({ pageKey, ...pageInfo })
   }
   return Array.from(groups.entries()).map(([group, pages]) => ({ group, pages }))
+}
+
+function includesKeyword(value, keyword) {
+  return String(value || '').toLowerCase().includes(keyword)
+}
+
+export function filterPermissionGroups(groups, options = {}) {
+  const { search = '', onlySelected = false, selectedKeys = [] } = options
+  const keyword = String(search || '').trim().toLowerCase()
+  const selected = new Set(selectedKeys)
+
+  return groups.map(group => {
+    const groupMatches = keyword ? includesKeyword(group.group, keyword) : false
+    const pages = []
+
+    for (const page of group.pages) {
+      const pageMatches = keyword
+        ? includesKeyword(page.label, keyword) || includesKeyword(page.pageKey, keyword)
+        : false
+      let permissionEntries = Object.entries(page.permissions || {})
+
+      if (keyword && !groupMatches && !pageMatches) {
+        permissionEntries = permissionEntries.filter(([action, label]) =>
+          includesKeyword(action, keyword) || includesKeyword(label, keyword)
+        )
+        if (!permissionEntries.length) continue
+      }
+
+      if (onlySelected) {
+        permissionEntries = permissionEntries.filter(([action]) =>
+          selected.has(`${page.pageKey}.${action}`)
+        )
+        if (!permissionEntries.length) continue
+      }
+
+      pages.push({ ...page, permissions: Object.fromEntries(permissionEntries) })
+    }
+
+    return { ...group, pages }
+  }).filter(group => group.pages.length > 0)
+}
+
+export function setPermissionKeys(currentKeys, targetKeys, checked) {
+  const next = new Set(currentKeys)
+  for (const key of targetKeys) {
+    if (checked) {
+      next.add(key)
+    } else {
+      next.delete(key)
+    }
+  }
+  return Array.from(next)
 }
 
 export function getDefaultPermissions(roleName) {
