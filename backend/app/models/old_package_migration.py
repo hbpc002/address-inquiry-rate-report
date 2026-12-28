@@ -21,7 +21,7 @@ class OldPackageMigrationRecord(Base):
     user_code = Column(String(50), index=True, comment="客服工号")
     create_name = Column(String(100), comment="员工姓名")
     service_no = Column(String(100), index=True, comment="业务号码")
-    hit_user_info = Column(Boolean, nullable=False, default=False, comment="命中用户标签宽表")
+    hit_user_info = Column(Boolean, nullable=False, default=False, comment="命中用户标签表")
     hit_old_product = Column(Boolean, nullable=False, default=False, comment="命中旧产品清单")
     hit_xs = Column(Boolean, nullable=False, default=False, comment="命中线上直办表")
     old_product_id = Column(String(100), comment="旧产品ID")

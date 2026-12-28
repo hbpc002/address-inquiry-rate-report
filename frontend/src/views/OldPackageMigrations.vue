@@ -42,7 +42,7 @@
         </el-form-item>
         <el-form-item label="命中">
           <el-select v-model="searchForm.hit" placeholder="全部" clearable style="width: 120px">
-            <el-option label="宽表命中" value="hit_user_info" />
+            <el-option label="用户标签表命中" value="hit_user_info" />
             <el-option label="旧产品命中" value="hit_old_product" />
             <el-option label="直办命中" value="hit_xs" />
             <el-option label="迁转成功" value="migration" />
@@ -71,7 +71,7 @@
         <el-table-column prop="team" label="班组" min-width="120" show-overflow-tooltip />
         <el-table-column prop="leader" label="组长" width="90" show-overflow-tooltip />
         <el-table-column prop="service_no" label="业务号码" min-width="130" show-overflow-tooltip />
-        <el-table-column label="宽表命中" width="90">
+        <el-table-column label="用户标签表命中" width="120">
           <template #default="{ row }">{{ row.hit_user_info ? '是' : '否' }}</template>
         </el-table-column>
         <el-table-column label="旧产品命中" width="100">

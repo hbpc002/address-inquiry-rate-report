@@ -1497,7 +1497,7 @@ def get_default_permissions(role_name):
 
 - 功能入口：
   - 旧套餐迁转数据：`/old-package-migrations`，权限 `old_package_migration.view` / `upload` / `delete` / `export`，用于按天导入 CSV、查询明细、删除与导出。
-  - 旧套餐迁转报表：`/old-package-migration-report`，权限 `old_package_migration_report.view` / `export`，提供汇总指标、多维统计与 CSV 导出（报表页不展示接触明细）。
+  - 旧套餐迁转报表：`/old-package-migration-report`，权限 `old_package_migration_report.view` / `export`，提供汇总指标、多维统计与 CSV 导出（报表页不展示接触明细）。页面上方展示迁转量主指标及“迁转量为主 + 接触量副轴”的班组、每日趋势图表，并新增“迁转新产品排行 TOP10”横向柱状图；明细表格默认按迁转量降序排序。
 - 数据独立存储于 `old_package_migration_records`，表唯一键为 `(record_date, contact_id)`。
 - 源数据为 T-2 旧套餐迁转查询结果 CSV，支持英文表头（`CONTACT_ID`、`MONTH_ID`、`DAY_ID`、`CODE_CONTACT_DIRECTION`、`USER_CODE`、`CREATE_NAME`、`SERVICE_NO`、`hit_user_info`、`hit_old_product`、`hit_xs`、`old_product_id`、`old_product_name`、`new_product_id`、`new_product_name`）及对应中文表头。
 - 数据日期由 `MONTH_ID + DAY_ID` 派生；方向码 `01/02/03/04` 分别映射为 `呼入/呼出/呼出失败/呼入失败`，同时兼容中文方向值。
@@ -1505,7 +1505,7 @@ def get_default_permissions(role_name):
 - 覆盖保护：若任一天已有数据条数多于本次文件条数，接口返回 `409`（`detail.code=import_overwrite_confirm`，附带逐日 `existing`/`incoming`）且不删除任何数据；前端确认后带 `force=true` 重试才执行覆盖。
 - 用户工号 `user_code` 匹配员工表 `emp_no`，获取姓名、班组、部门、班级和组长；未匹配时姓名回退 CSV 值，班组显示“未匹配班组”。
 - 统计口径：
-  - 接触量 = 按 `contact_id` 去重计数；宽表/旧产品/直办命中量按对应命中字段去重计数。
+  - 接触量 = 按 `contact_id` 去重计数；用户标签表/旧产品/直办命中量按对应命中字段去重计数。
   - 迁转量 = `hit_old_product=1` 且 `hit_xs=1` 的接触量；各命中率、迁转率 = 对应数量 / 接触量（分母为 0 时为空）。
   - 呼入量/呼出量按方向前缀统计（含呼入失败/呼出失败）。
 - 报表支持员工、班组、班级、按日、呼入呼出、旧套餐、新套餐维度；班组维度展示组长。报表统计单次加载并单次遍历聚合，避免重复查询全量明细。

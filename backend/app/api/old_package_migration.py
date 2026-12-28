@@ -57,7 +57,7 @@ FIELD_ALIASES = {
     "user_code": ("USER_CODE", "客服工号", "坐席工号", "员工工号", "工号"),
     "create_name": ("CREATE_NAME", "员工姓名", "坐席姓名", "姓名"),
     "service_no": ("SERVICE_NO", "业务号码", "用户号码"),
-    "hit_user_info": ("hit_user_info", "宽表命中标记", "宽表命中"),
+    "hit_user_info": ("hit_user_info", "用户标签表命中标记", "用户标签表命中", "宽表命中标记", "宽表命中"),
     "hit_old_product": ("hit_old_product", "旧产品命中标记", "旧产品命中"),
     "hit_xs": ("hit_xs", "直办表命中标记", "直办表命中", "直办命中"),
     "old_product_id": ("old_product_id", "旧产品ID", "旧产品id"),
@@ -664,7 +664,7 @@ def _detail_export(filters: Dict[str, Any]):
             "部门组",
             "组长",
             "业务号码",
-            "宽表命中标记",
+            "用户标签表命中标记",
             "旧产品命中标记",
             "直办表命中标记",
             "旧产品ID",
@@ -1195,8 +1195,8 @@ def export_old_package_migration_report_details(
 
 METRIC_HEADERS = [
     "接触量",
-    "宽表命中量",
-    "宽表命中率",
+    "用户标签表命中量",
+    "用户标签表命中率",
     "旧产品命中量",
     "旧产品命中率",
     "直办命中量",

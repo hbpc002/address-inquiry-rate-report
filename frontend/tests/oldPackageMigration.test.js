@@ -74,12 +74,22 @@ const stats = {
 const report = {
   stats,
   employees: [{ user_code: 'KF001', name: '张三', team: '热线1组', contact_count: 2, migration_count: 1, migration_rate: 0.5 }],
-  teams: [{ team: '热线1组', dept: '客服部', dept_group: '', leader: '赵组长', people: 2, contact_count: 3, migration_count: 1, migration_rate: 0.3333 }],
+  teams: [
+    { team: '热线1组', dept: '客服部', dept_group: '', leader: '赵组长', people: 2, contact_count: 3, migration_count: 1, migration_rate: 0.3333 },
+    { team: '热线2组', dept: '客服部', dept_group: '', leader: '钱组长', people: 4, contact_count: 30, migration_count: 3, migration_rate: 0.1 }
+  ],
   classes: [{ class_name: '热线', contact_count: 4 }],
-  days: [{ date: '2026-11-02', contact_count: 2 }, { date: '2026-11-03', contact_count: 2 }],
+  days: [
+    { date: '2026-11-02', contact_count: 2, migration_count: 1, migration_rate: 0.5 },
+    { date: '2026-11-03', contact_count: 2, migration_count: 0, migration_rate: 0 }
+  ],
   directions: [{ direction: '呼入', contact_count: 2 }],
   old_products: [{ old_product_name: '旧套餐A', contact_count: 2 }],
-  new_products: [{ new_product_name: '新套餐B', contact_count: 1 }],
+  new_products: [
+    { new_product_id: 'NEW1', new_product_name: '新套餐B', contact_count: 1, migration_count: 1, migration_rate: 1, people: 1 },
+    { new_product_id: 'NEW2', new_product_name: '新套餐C', contact_count: 5, migration_count: 0, migration_rate: 0, people: 0 },
+    { new_product_id: '', new_product_name: '', contact_count: 10, migration_count: 2, migration_rate: 0.2, people: 2 }
+  ],
   options: { teams: ['热线1组'], classes: ['热线'], department_groups: [], directions: ['呼入'], old_products: [], new_products: [] }
 }
 
@@ -220,5 +230,71 @@ describe('旧套餐迁转报表页', () => {
       expect.objectContaining({ year_month: expect.any(String), dimension: 'team' }),
       '旧套餐迁转报表.csv'
     )
+  })
+
+  it('班组和每日趋势图以迁转量为主、接触量为副轴', async () => {
+    const wrapper = await mountReport()
+    const state = wrapper.vm.$.setupState
+    const teamOptions = state.teamChartOptions
+    expect(teamOptions.yAxis).toHaveLength(2)
+    expect(teamOptions.series.map(s => s.name)).toEqual(['迁转量', '接触量'])
+    expect(teamOptions.series.map(s => s.yAxisIndex)).toEqual([0, 1])
+    expect(teamOptions.series[0].itemStyle.color).toBe('#67C23A')
+    expect(teamOptions.series[1].itemStyle.opacity).toBe(0.45)
+    expect(teamOptions.xAxis.data).toEqual(['热线2组', '热线1组'])
+    expect(teamOptions.tooltip.formatter([{ dataIndex: 0 }])).toContain('迁转率：10.00%')
+    expect(teamOptions.tooltip.formatter([{ dataIndex: 0 }])).toContain('接触量：30')
+
+    const trendOptions = state.trendChartOptions
+    expect(trendOptions.yAxis).toHaveLength(2)
+    expect(trendOptions.series.map(s => s.name)).toEqual(['迁转量', '接触量'])
+    expect(trendOptions.series.map(s => s.yAxisIndex)).toEqual([0, 1])
+    expect(trendOptions.series[0].data).toEqual([1, 0])
+    expect(trendOptions.series[1].data).toEqual([2, 2])
+    expect(trendOptions.tooltip.formatter([{ dataIndex: 0 }])).toContain('迁转率：50.00%')
+  })
+
+  it('生成迁转新产品名称 TOP10 横向柱状图', async () => {
+    const wrapper = await mountReport()
+    const state = wrapper.vm.$.setupState
+    state.result.new_products = [
+      ...Array.from({ length: 12 }, (_, index) => ({
+        new_product_id: `P${index + 1}`,
+        new_product_name: `产品${index + 1}`,
+        contact_count: 100,
+        migration_count: index + 1,
+        migration_rate: (index + 1) / 100,
+        people: index + 1
+      })),
+      { new_product_id: 'ZERO', new_product_name: '零迁转产品', contact_count: 100, migration_count: 0, migration_rate: 0, people: 0 },
+      { new_product_id: '', new_product_name: '', contact_count: 100, migration_count: 20, migration_rate: 0.2, people: 4 }
+    ]
+    await wrapper.vm.$nextTick()
+    const items = state.migrationProductItems
+    expect(items).toHaveLength(10)
+    expect(items[0].new_product_name).toBe('产品3')
+    expect(items[9].new_product_name).toBe('产品12')
+    const chartOptions = state.migrationProductChartOptions
+    expect(chartOptions.title.text).toBe('迁转新产品排行 TOP10')
+    expect(chartOptions.yAxis.type).toBe('category')
+    expect(chartOptions.xAxis.type).toBe('value')
+    expect(chartOptions.series[0].type).toBe('bar')
+    expect(chartOptions.series[0].data).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    expect(chartOptions.tooltip.formatter([{ dataIndex: 9 }])).toContain('产品12')
+    expect(chartOptions.tooltip.formatter([{ dataIndex: 9 }])).toContain('迁转率：12.00%')
+  })
+
+  it('默认按迁转量降序排序并支持切换排序', async () => {
+    const wrapper = await mountReport()
+    const state = wrapper.vm.$.setupState
+    state.activeTab = 'team'
+    await wrapper.vm.$nextTick()
+    expect(state.sortProp).toBe('migration_count')
+    expect(state.sortOrder).toBe('descending')
+    expect(state.sortedRows[0].team).toBe('热线2组')
+    state.handleSortChange({ prop: 'contact_count', order: 'ascending' })
+    expect(state.sortProp).toBe('contact_count')
+    expect(state.sortOrder).toBe('ascending')
+    expect(state.sortedRows[0].team).toBe('热线1组')
   })
 })
