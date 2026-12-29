@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func, cast, Date
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from typing import Optional
 from datetime import datetime, date, timedelta
 from calendar import monthrange
@@ -238,7 +239,22 @@ def import_workloads(
 
     new_records = list(records_by_key.values())
     if new_records:
-        db.bulk_insert_mappings(Workload, new_records)
+        chunk_size = 500
+        for start in range(0, len(new_records), chunk_size):
+            chunk = new_records[start:start + chunk_size]
+            insert_stmt = pg_insert(Workload).values(chunk)
+            upsert_stmt = insert_stmt.on_conflict_do_update(
+                index_elements=["date", "account"],
+                set_={
+                    "province": insert_stmt.excluded.province,
+                    "name": insert_stmt.excluded.name,
+                    "emp_no": insert_stmt.excluded.emp_no,
+                    "team_desc": insert_stmt.excluded.team_desc,
+                    "metrics": insert_stmt.excluded.metrics,
+                    "import_batch": insert_stmt.excluded.import_batch,
+                },
+            )
+            db.execute(upsert_stmt)
 
     db.commit()
     count = len(new_records)

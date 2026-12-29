@@ -265,6 +265,61 @@ class TestWorkloadImport:
         finally:
             db.close()
 
+    def test_import_overwrites_conflicting_key_outside_employee_scope(self):
+        db = SessionLocal()
+        try:
+            db.add(Workload(
+                date=date(2026, 6, 29), province="广西", account="STTR00001",
+                name="张三", emp_no="1001", team_desc=TEAM_DESC,
+                metrics={"总体-签入次数": 1}, import_batch="old-hotline",
+            ))
+            db.add(Workload(
+                date=date(2026, 6, 29), province="广西", account="OTHER001",
+                name="外部门员工", emp_no="9999", team_desc="其他部门>>其他组",
+                metrics={"总体-签入次数": 8}, import_batch="old-other",
+            ))
+            db.commit()
+        finally:
+            db.close()
+
+        rows = [
+            ["20260629", "广西", "STTR00001", "张三", "1001", TEAM_DESC, 7, 7, 3600, 0.5, 5, 900, 180, 100, 2, 90.0, 1, 0, 5, 0],
+            ["20260630", "广西", "STTR00001", "张三", "1001", TEAM_DESC, 9, 9, 3600, 0.5, 5, 900, 180, 100, 2, 90.0, 1, 0, 5, 0],
+        ]
+        original = app.dependency_overrides.get(get_current_user)
+        app.dependency_overrides[get_current_user] = lambda: {
+            "id": 1,
+            "username": "dept_upload_user",
+            "role": "user",
+            "is_system": False,
+            "permissions": '{"workload.upload": true}',
+            "data_scope": "dept",
+            "department_group_paths": ["其他部门"],
+        }
+        try:
+            resp = self._upload_xlsx(_make_xlsx(rows))
+            assert resp.status_code == 200, resp.text
+            assert resp.json()["count"] == 2
+        finally:
+            if original is not None:
+                app.dependency_overrides[get_current_user] = original
+            else:
+                app.dependency_overrides.pop(get_current_user, None)
+
+        db = SessionLocal()
+        try:
+            records = db.query(Workload).filter(Workload.date == date(2026, 6, 29)).all()
+            by_account = {record.account: record for record in records}
+            assert len(by_account) == 2
+            assert by_account["STTR00001"].metrics["总体-签入次数"] == 7
+            assert by_account["STTR00001"].import_batch != "old-hotline"
+            assert by_account["OTHER001"].metrics["总体-签入次数"] == 8
+            next_day = db.query(Workload).filter(Workload.date == date(2026, 6, 30)).all()
+            assert len(next_day) == 1
+            assert next_day[0].metrics["总体-签入次数"] == 9
+        finally:
+            db.close()
+
     def test_import_keeps_excel_name(self):
         rows = [
             ["20260628", "广西", "STTR00001", "张**", "1001", TEAM_DESC, 5, 5, 28800, 0.85, 30, 5400, 180, 600, 25, 98.5, 10, 8, 35, 3],
