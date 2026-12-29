@@ -48,6 +48,7 @@ FIELD_ALIASES = {
     "emp_no": ("下单新客服工号",),
     "order_date": ("下单日期",),
     "finish_date": ("线下办理CB竣工时间", "竣工日期"),
+    "cb_finish_time": ("CB竣工时间",),
     "is_completed": ("是否竣工",),
     "city": ("地市名称",),
     "is_hour_short": ("是否1小时短单",),
@@ -190,14 +191,23 @@ def _parse_row(row, mapping):
     order_date = _parse_date(_cell(row, mapping, "order_date"))
     if order_date is None:
         return None
-    finish_raw = _cell(row, mapping, "finish_date")
+    order_status = _cell(row, mapping, "order_status")
+    if "cb_finish_time" in mapping:
+        is_finished = order_status == "竣工"
+        finish_date = _parse_finish_date(_cell(row, mapping, "cb_finish_time")) if is_finished else None
+        if is_finished and finish_date is None:
+            finish_date = _parse_finish_date(_cell(row, mapping, "finish_date"))
+        is_completed = "是" if is_finished else "否"
+    else:
+        finish_date = _parse_finish_date(_cell(row, mapping, "finish_date"))
+        is_completed = _cell(row, mapping, "is_completed")
 
     return {
         "order_no": order_no,
         "emp_no": _cell(row, mapping, "emp_no"),
         "order_date": order_date,
-        "finish_date": _parse_finish_date(finish_raw),
-        "is_completed": _cell(row, mapping, "is_completed"),
+        "finish_date": finish_date,
+        "is_completed": is_completed,
         "city": _cell(row, mapping, "city"),
         "is_hour_short": _cell(row, mapping, "is_hour_short"),
         "is_excluded": _cell(row, mapping, "is_excluded"),
@@ -207,7 +217,7 @@ def _parse_row(row, mapping):
         "cb_order_status": _cell(row, mapping, "cb_order_status"),
         "product_name": _cell(row, mapping, "product_name"),
         "bandwidth_speed": _cell(row, mapping, "bandwidth_speed"),
-        "order_status": _cell(row, mapping, "order_status"),
+        "order_status": order_status,
         "month": _cell(row, mapping, "month"),
         "intention_emp_no": _cell(row, mapping, "intention_emp_no"),
     }

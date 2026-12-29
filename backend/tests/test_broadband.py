@@ -111,8 +111,8 @@ _CSV_HEADER = [
     "新客服无缝订单号", "下单新客服工号", "下单日期", "是否竣工", "地市名称",
     "是否1小时短单", "是否剔除", "是否重复单", "线下办理CB订单号",
     "线下办理CB业务号码", "线下办理CB订单状态", "最终办理产品名称",
-    "最终办理宽带速率", "线下办理CB竣工时间", "订单状态", "订单所在月份",
-    "中台意向单受理人工号", "分区dd", "变更标识",
+    "最终办理宽带速率", "线下办理CB竣工时间", "订单状态", "CB竣工时间",
+    "订单所在月份", "中台意向单受理人工号", "分区dd", "变更标识",
 ]
 
 
@@ -121,8 +121,10 @@ def _csv_row(order_no="OD0001", emp_no="KF770001", order_date="2026/12/1",
              duplicate="否", cb_order_no="CB001", cb_business_no="18800000000",
              cb_order_status="完工", product="300M", speed="300",
              finish_time="2026/12/1 10:00", order_status="竣工",
-             month="202612", intention="KF880001", partition="24",
-             change_flag=""):
+             cb_finish_time=None, month="202612", intention="KF880001",
+             partition="24", change_flag=""):
+    if cb_finish_time is None:
+        cb_finish_time = finish_time if order_status == "竣工" else ""
     values = {
         "新客服无缝订单号": order_no,
         "下单新客服工号": emp_no,
@@ -139,6 +141,7 @@ def _csv_row(order_no="OD0001", emp_no="KF770001", order_date="2026/12/1",
         "最终办理宽带速率": speed,
         "线下办理CB竣工时间": finish_time,
         "订单状态": order_status,
+        "CB竣工时间": cb_finish_time,
         "订单所在月份": month,
         "中台意向单受理人工号": intention,
         "分区dd": partition,
@@ -352,6 +355,72 @@ class TestBroadbandImport:
         resp = _upload_csv(csv_bytes, filename="bad.csv")
         assert resp.status_code == 400
         assert "无缝订单表头" in resp.json()["detail"]
+
+
+    def test_import_csv_completion_uses_order_status_and_cb_finish_time(self):
+        rows = [
+            _csv_row(
+                order_no="OD0001",
+                order_status="竣工",
+                finish_time="2026/12/9 10:00",
+                cb_finish_time="2026/12/7 12:43",
+            ),
+            _csv_row(
+                order_no="OD0002",
+                order_status="在途",
+                finish_time="2026/12/1 10:00",
+                cb_finish_time="",
+            ),
+            _csv_row(
+                order_no="OD0003",
+                order_status="退单",
+                finish_time="2026/12/1 10:00",
+                cb_finish_time="",
+            ),
+            _csv_row(
+                order_no="OD0004",
+                order_status="竣工",
+                finish_time="2026/12/8 11:00",
+                cb_finish_time="",
+            ),
+        ]
+        resp = _upload_csv(_make_csv(rows))
+        assert resp.status_code == 200, resp.text
+
+        db = SessionLocal()
+        try:
+            records = {r.order_no: r for r in db.query(SeamlessOrder).all()}
+            assert records["OD0001"].is_completed == "是"
+            assert records["OD0001"].finish_date == date(2026, 12, 7)
+            assert records["OD0002"].is_completed == "否"
+            assert records["OD0002"].finish_date is None
+            assert records["OD0003"].is_completed == "否"
+            assert records["OD0003"].finish_date is None
+            assert records["OD0004"].is_completed == "是"
+            assert records["OD0004"].finish_date == date(2026, 12, 8)
+        finally:
+            db.close()
+
+    def test_import_csv_report_completed_is_subset_of_recommend(self):
+        db = SessionLocal()
+        try:
+            _create_test_employees(db)
+        finally:
+            db.close()
+        rows = [
+            _csv_row(order_no="OD0001", emp_no="KF770001", order_date="2026/12/1", order_status="竣工"),
+            _csv_row(order_no="OD0002", emp_no="KF770001", order_date="2026/12/1", order_status="在途"),
+        ]
+        resp = _upload_csv(_make_csv(rows))
+        assert resp.status_code == 200, resp.text
+
+        report = client.get("/api/broadband/report", params={
+            "start_date": "2026-12-01", "end_date": "2026-12-01"
+        })
+        assert report.status_code == 200, report.text
+        stats = report.json()["stats"]
+        assert stats["total_recommend"] == 2
+        assert stats["total_completed"] == 1
 
 
 class TestBroadbandList:
