@@ -1,7 +1,7 @@
 # RPA 自动下载文件上传入库 - 对接说明
 
 > 适用对象：弘玑 Cyclone RPA 流程配置人员
-> 目标：RPA 下载「排班出勤情况」xlsx、「签入签出查询」CSV、「客服代表工作量」xlsx、「新客服无缝订单-原始表」xlsx 后，自动调用系统 HTTP 接口入库，替代人工页面上传。
+> 目标：RPA 下载「排班出勤情况」xlsx、「签入签出查询」CSV、「客服代表工作量」xlsx、「无缝订单源表」CSV 后，自动调用系统 HTTP 接口入库，替代人工页面上传。
 > 后端无需任何改造，全部使用现有接口。
 
 ## 一、前置准备（一次性）
@@ -15,10 +15,10 @@
 ## 二、调用顺序（必须严格遵守）
 
 ```
-下载文件 ──► ① 登录拿token ──► ② 上传排班xlsx ──► ③ 上传签到CSV ──► ④ 上传工作量详单xlsx ──► ⑤ 上传无缝订单原始表xlsx ──► ⑥ 校验结果
+下载文件 ──► ① 登录拿token ──► ② 上传排班xlsx ──► ③ 上传签到CSV ──► ④ 上传工作量详单xlsx ──► ⑤ 上传无缝订单源表CSV ──► ⑥ 校验结果
 ```
 
-**排班必须先于签到上传**：签到导入完成后系统会按当天排班自动重算考勤日报（迟到/早退/工时），先有排班才能保证口径正确。工作量详单与考勤计算无依赖；无缝订单原始表只影响「宽带营销画像」报表，与前三者均无依赖，放最后即可。
+**排班必须先于签到上传**：签到导入完成后系统会按当天排班自动重算考勤日报（迟到/早退/工时），先有排班才能保证口径正确。工作量详单与考勤计算无依赖；无缝订单源表只影响「宽带营销画像」报表，与前三者均无依赖，放最后即可。
 
 ## 三、接口规格
 
@@ -84,20 +84,21 @@ username=rpa_bot&password=******
 { "count": 62, "batch": "e5f6g7h8" }
 ```
 
-### ⑤ 上传宽带营销原始数据（.XLSX）
+### ⑤ 上传宽带营销原始数据（.CSV，兼容旧 .XLSX）
 
 - `POST {API_BASE}/api/broadband/orders/import`
 - Content-Type: `multipart/form-data`，字段名固定为 **`file`**
-- 即「新客服无缝订单-原始表.XLSX」（**Sheet_0，第 3 行为表头**），.XLSX/.xlsx 均可
-- 系统按下单日期（`下单日期`，格式 `YYYY-MM-DD`）逐日去重，文件内相同「新客服无缝订单号」只保留首次出现
-- 同时导入「线下办理CB竣工时间」为竣工日期；未竣工（`--`）时竣工日期为空
+- 新数据源为宽带无缝订单明细 CSV：首行为表头，支持 UTF-8 / GBK / GB18030；同时兼容旧的「新客服无缝订单-原始表.XLSX」（Sheet_0，第 3 行为表头）
+- 下单日期支持 `YYYY-MM-DD`、`YYYY/M/D`；竣工时间支持带秒或不带秒的日期时间
+- 系统按下单日期逐日覆盖旧数据；文件内相同「新客服无缝订单号」按「分区dd」保留最新分区记录，避免重叠分区造成旧状态覆盖新状态
+- 同时导入「线下办理CB竣工时间」为竣工日期；为空或 `--` 时竣工日期为空
 - 历史数据升级后需重新导入原始表，才能用于「下单/竣工口径对比」页面
 - 权限：需要 `broadband.upload`（无缝订单-导入）。若 rpa_bot 用的自定义角色，请在角色管理里勾选该权限
 
 成功响应 200：
 
 ```json
-{ "count": 5866, "batch": "a1b2c3d4" }
+{ "count": 1453, "batch": "a1b2c3d4" }
 ```
 
 ## 四、幂等性与重跑
@@ -155,13 +156,13 @@ python rpa\upload_to_system.py http://<服务器IP>:8000 rpa_bot <密码> "D:\do
 无缝订单与前三类文件无依赖，用**独立脚本** `rpa/upload_broadband_orders.py`，不改动 `upload_to_system.py`，可在同一条流程里单独再加一个「调用代码块」组件（顺序任意）。
 
 - `args` 留空：改脚本顶部 `CONFIG` 的 `api_base`/账号密码/`orders_file`
-- `args` 传列表：`["https://<服务器IP>", "rpa_bot", "<密码>", "新客服无缝订单-原始表.XLSX路径"]`
-- 输出结果：`{"success": true/false, "login": "ok", "orders_upload": {"count": 5866, "batch": "a1b2c3d4"}}`，失败时含 `error` 字段
+- `args` 传列表：`["https://<服务器IP>", "rpa_bot", "<密码>", "无缝订单源表.csv路径"]`
+- 输出结果：`{"success": true/false, "login": "ok", "orders_upload": {"count": 1453, "batch": "a1b2c3d4"}}`，失败时含 `error` 字段
 
 命令行自测：
 
 ```
-python rpa\upload_broadband_orders.py http://<服务器IP>:8000 rpa_bot <密码> "D:\download\新客服无缝订单-原始表.XLSX"
+python rpa\upload_broadband_orders.py http://<服务器IP>:8000 rpa_bot <密码> "D:\download\无缝订单源表.csv"
 ```
 
 ### 结果处理
@@ -184,7 +185,7 @@ export RPA_USER=rpa_bot RPA_PASS='******'
 
 ```bash
 python3 rpa/upload_to_system.py http://<服务器IP>:8000 rpa_bot <密码> "排班.xlsx" "签到.csv" "工作量.xlsx"
-python3 rpa/upload_broadband_orders.py http://<服务器IP>:8000 rpa_bot <密码> "新客服无缝订单-原始表.XLSX"
+python3 rpa/upload_broadband_orders.py http://<服务器IP>:8000 rpa_bot <密码> "无缝订单源表.csv"
 ```
 
 验收清单：

@@ -3,14 +3,15 @@
 """
 RPA 自动上传脚本(纯Python标准库, 3.6+, 无需requests)
 
-流程: 登录 -> 上传新客服无缝订单-原始表.XLSX(宽带营销原始数据)
+流程: 登录 -> 上传新客服无缝订单源表CSV/XLSX(宽带营销原始数据)
 输出: 全程ASCII日志, 最后一行 RESULT: {...}; 退出码 0=成功 1=失败
 
 用法A(Cyclone Python组件粘贴): 修改下方 CONFIG 后整体粘贴执行
 用法B(命令行):
-  python upload_broadband_orders.py <API地址> <用户名> <密码> [新客服无缝订单-原始表.XLSX]
+  python upload_broadband_orders.py <API地址> <用户名> <密码> [无缝订单源表.csv]
 """
 import json
+import os
 import ssl
 import sys
 import uuid
@@ -22,7 +23,7 @@ CONFIG = {
     "api_base": "http://<服务器IP>:8000",
     "username": "rpa_bot",
     "password": "CHANGE_ME",
-    "orders_file": "",  # 例: r"D:\download\新客服无缝订单-原始表.XLSX", 留空跳过
+    "orders_file": "",  # 例: r"D:\download\无缝订单源表.csv", 留空跳过
     "verify_ssl": False,  # 自签名证书(https)保持 False; 正式CA证书可改 True
 }
 
@@ -95,10 +96,11 @@ def run(api_base, username, password, orders_file):
     token = login(api_base, username, password)
     log("STEP login: OK")
     result = {"login": "ok"}
-    # 发送名固定为 ASCII, 避免 multipart 头中文文件名编码异常
+    # 发送名固定为 ASCII, 避免 multipart 头中文文件名编码异常; 保留源文件扩展名
+    ext = ".csv" if os.path.splitext(orders_file)[1].lower() == ".csv" else ".xlsx"
     code, text = upload_file(
         api_base, "/api/broadband/orders/import",
-        orders_file, token, "seamless_orders_raw.xlsx")
+        orders_file, token, "seamless_orders_raw" + ext)
     if code != 200:
         raise RuntimeError("broadband orders upload failed http %s: %s" % (code, text[:300]))
     log("STEP broadband orders upload: OK %s" % text[:200])
@@ -125,7 +127,7 @@ def main(args=None):
 
 
 # Cyclone「调用代码块」组件: 方法名称选 main, args留空则用CONFIG
-# 命令行直接运行: python upload_broadband_orders.py <api> <user> <pass> [无缝订单原始表.XLSX]
+# 命令行直接运行: python upload_broadband_orders.py <api> <user> <pass> [无缝订单源表.csv]
 if __name__ == "__main__":
     result = main(sys.argv[1:])
     sys.exit(0 if result.get("success") else 1)

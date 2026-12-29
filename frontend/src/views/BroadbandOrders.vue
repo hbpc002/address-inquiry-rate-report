@@ -75,15 +75,15 @@
         drag
         :auto-upload="false"
         multiple
-        accept=".xlsx,.XLSX"
+        accept=".csv,.CSV,.xlsx,.XLSX"
         :on-change="handleFileChange"
         :on-remove="handleFileRemove"
         :file-list="fileList"
       >
         <el-icon class="el-icon--upload"><upload-filled /></el-icon>
-        <div class="el-upload__text">拖拽XLSX文件到此处，或<em>点击选择</em></div>
+        <div class="el-upload__text">拖拽CSV/XLSX文件到此处，或<em>点击选择</em></div>
         <template #tip>
-          <div class="el-upload__tip">格式：新客服无缝订单-原始表.XLSX（第3行为表头）</div>
+          <div class="el-upload__tip">格式：无缝订单源表CSV（首行表头，UTF-8/GBK）；兼容旧XLSX（第3行表头）</div>
         </template>
       </el-upload>
       <div v-if="uploadResults.length" style="margin-top: 12px">

@@ -14,6 +14,7 @@ from app.main import app
 from app.core.security import get_current_user
 from sqlalchemy import text
 from datetime import date
+import csv
 import io
 
 
@@ -103,6 +104,59 @@ def _make_xlsx(rows: list[list]) -> io.BytesIO:
 
 def _upload_xlsx(xlsx_bytes: io.BytesIO, filename="broadband.xlsx"):
     data = {"file": (filename, xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+    return client.post("/api/broadband/orders/import", files=data)
+
+
+_CSV_HEADER = [
+    "新客服无缝订单号", "下单新客服工号", "下单日期", "是否竣工", "地市名称",
+    "是否1小时短单", "是否剔除", "是否重复单", "线下办理CB订单号",
+    "线下办理CB业务号码", "线下办理CB订单状态", "最终办理产品名称",
+    "最终办理宽带速率", "线下办理CB竣工时间", "订单状态", "订单所在月份",
+    "中台意向单受理人工号", "分区dd", "变更标识",
+]
+
+
+def _csv_row(order_no="OD0001", emp_no="KF770001", order_date="2026/12/1",
+             completed="是", city="南宁", hour_short="否", excluded="否",
+             duplicate="否", cb_order_no="CB001", cb_business_no="18800000000",
+             cb_order_status="完工", product="300M", speed="300",
+             finish_time="2026/12/1 10:00", order_status="竣工",
+             month="202612", intention="KF880001", partition="24",
+             change_flag=""):
+    values = {
+        "新客服无缝订单号": order_no,
+        "下单新客服工号": emp_no,
+        "下单日期": order_date,
+        "是否竣工": completed,
+        "地市名称": city,
+        "是否1小时短单": hour_short,
+        "是否剔除": excluded,
+        "是否重复单": duplicate,
+        "线下办理CB订单号": cb_order_no,
+        "线下办理CB业务号码": cb_business_no,
+        "线下办理CB订单状态": cb_order_status,
+        "最终办理产品名称": product,
+        "最终办理宽带速率": speed,
+        "线下办理CB竣工时间": finish_time,
+        "订单状态": order_status,
+        "订单所在月份": month,
+        "中台意向单受理人工号": intention,
+        "分区dd": partition,
+        "变更标识": change_flag,
+    }
+    return [values.get(col, "") for col in _CSV_HEADER]
+
+
+def _make_csv(rows, encoding="gbk"):
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(_CSV_HEADER)
+    writer.writerows(rows)
+    return io.BytesIO(output.getvalue().encode(encoding))
+
+
+def _upload_csv(csv_bytes: io.BytesIO, filename="new_source.csv"):
+    data = {"file": (filename, csv_bytes, "text/csv")}
     return client.post("/api/broadband/orders/import", files=data)
 
 
@@ -214,6 +268,90 @@ class TestBroadbandImport:
                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
         resp = client.post("/api/broadband/orders/import", files=data)
         assert resp.status_code == 400
+
+    def test_import_new_csv_source(self):
+        rows = [_csv_row(
+            order_no="2612010863084632\t",
+            order_date="2026/12/1",
+            finish_time="2026/12/7 12:43",
+            product="全国一家亲异地宽带300M产品",
+            speed="300",
+            month="202612",
+            cb_order_no="5926120786437297\t",
+        )]
+        resp = _upload_csv(_make_csv(rows), filename="seamless_orders_raw.xlsx")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["count"] == 1
+
+        db = SessionLocal()
+        try:
+            record = db.query(SeamlessOrder).one()
+            assert record.order_no == "2612010863084632"
+            assert record.emp_no == "KF770001"
+            assert record.order_date == date(2026, 12, 1)
+            assert record.finish_date == date(2026, 12, 7)
+            assert record.product_name == "全国一家亲异地宽带300M产品"
+            assert record.bandwidth_speed == "300"
+            assert record.month == "202612"
+            assert record.cb_order_no == "5926120786437297"
+            assert record.is_completed == "是"
+        finally:
+            db.close()
+
+    def test_import_csv_prefers_latest_partition(self):
+        rows = [
+            _csv_row(
+                order_no="2612010867883389",
+                product="新竣工产品",
+                order_status="竣工",
+                partition="24",
+                change_flag="更新",
+            ),
+            _csv_row(
+                order_no="2612010867883389",
+                product="旧在途产品",
+                order_status="在途",
+                partition="23",
+            ),
+        ]
+        resp = _upload_csv(_make_csv(rows))
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["count"] == 1
+
+        db = SessionLocal()
+        try:
+            record = db.query(SeamlessOrder).one()
+            assert record.product_name == "新竣工产品"
+            assert record.order_status == "竣工"
+        finally:
+            db.close()
+
+    def test_import_csv_replaces_dates_and_skips_invalid_rows(self):
+        rows = [
+            _csv_row(order_no="OD0101", order_date="2026/12/1"),
+            _csv_row(order_no="OD0102", order_date="2026/12/2"),
+            _csv_row(order_no="OD0103", order_date="not-a-date"),
+            _csv_row(order_no="", order_date="2026/12/2"),
+        ]
+        resp = _upload_csv(_make_csv(rows, encoding="utf-8-sig"))
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["count"] == 2
+
+        rows2 = [_csv_row(order_no="OD0201", order_date="2026/12/2")]
+        resp2 = _upload_csv(_make_csv(rows2))
+        assert resp2.status_code == 200, resp2.text
+        db = SessionLocal()
+        try:
+            records = db.query(SeamlessOrder).order_by(SeamlessOrder.order_no).all()
+            assert [r.order_no for r in records] == ["OD0101", "OD0201"]
+        finally:
+            db.close()
+
+    def test_import_csv_missing_required_header(self):
+        csv_bytes = io.BytesIO("下单新客服工号,地市名称\nKF770001,南宁\n".encode("gbk"))
+        resp = _upload_csv(csv_bytes, filename="bad.csv")
+        assert resp.status_code == 400
+        assert "无缝订单表头" in resp.json()["detail"]
 
 
 class TestBroadbandList:

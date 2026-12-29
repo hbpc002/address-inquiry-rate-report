@@ -8,7 +8,6 @@ import uuid
 import json
 import pandas as pd
 import io
-import math
 import csv
 
 from app.models.database import get_db
@@ -42,81 +41,188 @@ def _points_formula(db: Session) -> dict:
 def _calc_points(recommend, completed, formula) -> int:
     return round(recommend * formula["recommend_coeff"] + completed * formula["completed_coeff"])
 
-# 表头行号（0 起）：新客服无缝订单原始表第 3 行为表头
-HEADER_ROW = 2
+# 新数据源 CSV 首行为表头；旧 XLSX 第 3 行为表头，导入时自动探测表头
+REQUIRED_FIELDS = ("order_no", "order_date")
+FIELD_ALIASES = {
+    "order_no": ("新客服无缝订单号", "无缝订单号"),
+    "emp_no": ("下单新客服工号",),
+    "order_date": ("下单日期",),
+    "finish_date": ("线下办理CB竣工时间", "竣工日期"),
+    "is_completed": ("是否竣工",),
+    "city": ("地市名称",),
+    "is_hour_short": ("是否1小时短单",),
+    "is_excluded": ("是否剔除",),
+    "is_duplicate": ("是否重复单",),
+    "cb_order_no": ("线下办理CB订单号",),
+    "cb_business_no": ("线下办理CB业务号码",),
+    "cb_order_status": ("线下办理CB订单状态",),
+    "product_name": ("最终办理产品名称",),
+    "bandwidth_speed": ("最终办理宽带速率",),
+    "order_status": ("订单状态",),
+    "month": ("月份", "订单所在月份"),
+    "intention_emp_no": ("中台意向单受理人工号",),
+    "partition": ("分区dd", "分区"),
+    "change_flag": ("变更标识",),
+}
+EMPTY_VALUES = {"", "nan", "--", "None", "none", "null", "NULL", "\\N", "NaT"}
 
 
-def _cell(row, mapping, name, default=""):
-    col = mapping.get(name)
-    if col is None:
-        return default
-    val = row[col]
-    if isinstance(val, float) and math.isnan(val):
-        return default
-    if val is None:
-        return default
-    s = str(val).strip()
-    if s in ("nan", "--", "None"):
-        return default
-    return s
-
-
-def _parse_finish_date(value):
+def _cell_text(value):
     if value is None:
-        return None
+        return ""
+    try:
+        if pd.isna(value):
+            return ""
+    except (TypeError, ValueError):
+        pass
+    text = str(value).replace("\ufeff", "").strip()
+    if text in EMPTY_VALUES:
+        return ""
+    return text
+
+
+def _cell(row, mapping, field, default=""):
+    col = mapping.get(field)
+    if col is None or col >= len(row):
+        return default
+    return _cell_text(row[col]) or default
+
+
+def _build_mapping(header):
+    mapping = {}
+    for col_idx, value in enumerate(header):
+        label = _cell_text(value)
+        if not label:
+            continue
+        for field, aliases in FIELD_ALIASES.items():
+            if field not in mapping and label in aliases:
+                mapping[field] = col_idx
+    return mapping
+
+
+def _find_header(rows):
+    best_idx = -1
+    best_mapping = {}
+    for idx, row in enumerate(rows[:10]):
+        mapping = _build_mapping(row)
+        if len(mapping) > len(best_mapping):
+            best_idx, best_mapping = idx, mapping
+    missing = [FIELD_ALIASES[field][0] for field in REQUIRED_FIELDS if field not in best_mapping]
+    if missing:
+        raise HTTPException(
+            status_code=400,
+            detail=f"未识别到有效的无缝订单表头，需包含：{'、'.join(missing)}",
+        )
+    return best_idx, best_mapping
+
+
+def _decode_csv(content):
+    for encoding in ("utf-8-sig", "utf-8", "gbk", "gb18030"):
+        try:
+            return content.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    raise HTTPException(status_code=400, detail="无法解析CSV文件编码，请使用UTF-8或GBK")
+
+
+def _read_upload_rows(content):
+    if content.startswith(b"PK"):
+        try:
+            xls = pd.ExcelFile(io.BytesIO(content))
+            sheet_name = "Sheet_0" if "Sheet_0" in xls.sheet_names else xls.sheet_names[0]
+            df = pd.read_excel(xls, sheet_name=sheet_name, header=None)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"无法解析Excel文件: {str(e)}")
+        return df.values.tolist()
+
+    text = _decode_csv(content)
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="CSV文件为空")
+    return list(csv.reader(io.StringIO(text)))
+
+
+def _parse_date(value):
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):
         return value
-    try:
-        if pd.isna(value):
-            return None
-    except (TypeError, ValueError):
-        pass
-    s = str(value).strip()
-    if not s or s in ("nan", "--", "None"):
+    text = _cell_text(value)
+    if not text:
         return None
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d", "%Y/%m/%d %H:%M:%S", "%Y/%m/%d"):
+    text = text.split()[0]
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%Y%m%d"):
         try:
-            return datetime.strptime(s, fmt).date()
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_finish_date(value):
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = _cell_text(value)
+    if not text:
+        return None
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S",
+        "%Y/%m/%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y/%m/%d %H:%M",
+        "%Y-%m-%d",
+        "%Y/%m/%d",
+        "%Y.%m.%d",
+        "%Y%m%d",
+    ):
+        try:
+            return datetime.strptime(text, fmt).date()
         except ValueError:
             continue
     return None
 
 
 def _parse_row(row, mapping):
-    order_no = _cell(row, mapping, "新客服无缝订单号")
+    order_no = _cell(row, mapping, "order_no")
     if not order_no:
         return None
-    order_date_str = _cell(row, mapping, "下单日期")
-    try:
-        order_date = datetime.strptime(order_date_str, "%Y-%m-%d").date()
-    except ValueError:
+    order_date = _parse_date(_cell(row, mapping, "order_date"))
+    if order_date is None:
         return None
-    finish_raw = _cell(row, mapping, "线下办理CB竣工时间") or _cell(row, mapping, "竣工日期")
-
-    def _bool_field(name):
-        return _cell(row, mapping, name)
+    finish_raw = _cell(row, mapping, "finish_date")
 
     return {
         "order_no": order_no,
-        "emp_no": _cell(row, mapping, "下单新客服工号"),
+        "emp_no": _cell(row, mapping, "emp_no"),
         "order_date": order_date,
         "finish_date": _parse_finish_date(finish_raw),
-        "is_completed": _bool_field("是否竣工"),
-        "city": _cell(row, mapping, "地市名称"),
-        "is_hour_short": _bool_field("是否1小时短单"),
-        "is_excluded": _bool_field("是否剔除"),
-        "is_duplicate": _bool_field("是否重复单"),
-        "cb_order_no": _cell(row, mapping, "线下办理CB订单号"),
-        "cb_business_no": _cell(row, mapping, "线下办理CB业务号码"),
-        "cb_order_status": _cell(row, mapping, "线下办理CB订单状态"),
-        "product_name": _cell(row, mapping, "最终办理产品名称"),
-        "bandwidth_speed": _cell(row, mapping, "最终办理宽带速率"),
-        "order_status": _cell(row, mapping, "订单状态"),
-        "month": _cell(row, mapping, "月份"),
-        "intention_emp_no": _cell(row, mapping, "中台意向单受理人工号"),
+        "is_completed": _cell(row, mapping, "is_completed"),
+        "city": _cell(row, mapping, "city"),
+        "is_hour_short": _cell(row, mapping, "is_hour_short"),
+        "is_excluded": _cell(row, mapping, "is_excluded"),
+        "is_duplicate": _cell(row, mapping, "is_duplicate"),
+        "cb_order_no": _cell(row, mapping, "cb_order_no"),
+        "cb_business_no": _cell(row, mapping, "cb_business_no"),
+        "cb_order_status": _cell(row, mapping, "cb_order_status"),
+        "product_name": _cell(row, mapping, "product_name"),
+        "bandwidth_speed": _cell(row, mapping, "bandwidth_speed"),
+        "order_status": _cell(row, mapping, "order_status"),
+        "month": _cell(row, mapping, "month"),
+        "intention_emp_no": _cell(row, mapping, "intention_emp_no"),
     }
+
+
+def _record_rank(row, mapping):
+    partition_text = _cell(row, mapping, "partition")
+    try:
+        partition = int(float(partition_text))
+    except (TypeError, ValueError):
+        partition = -1
+    change_flag = _cell(row, mapping, "change_flag")
+    change_rank = {"更新": 2, "新增": 1}.get(change_flag, 0)
+    filled = sum(1 for field in FIELD_ALIASES if _cell(row, mapping, field))
+    return (partition, change_rank, filled)
 
 
 @router.post("/orders/import", response_model=dict)
@@ -130,42 +236,28 @@ def import_orders(
     batch = str(uuid.uuid4())[:8]
     content = file.file.read()
 
-    try:
-        df = pd.read_excel(io.BytesIO(content), sheet_name="Sheet_0", header=None)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"无法解析Excel文件: {str(e)}")
+    rows = _read_upload_rows(content)
+    header_idx, mapping = _find_header(rows)
 
-    if len(df) <= HEADER_ROW:
-        raise HTTPException(status_code=400, detail="Excel文件数据行不足")
-
-    header_row = df.iloc[HEADER_ROW]
-    mapping = {}
-    for col_idx, name in enumerate(header_row):
-        if pd.notna(name):
-            label = str(name).strip()
-            if label and label != "nan" and label not in mapping:
-                mapping[label] = col_idx
-
-    data_rows = df.iloc[HEADER_ROW + 1:]
-    new_records = []
-    dates_set = set()
-    seen_order_no = {}
-
-    for idx in range(len(data_rows)):
-        row = data_rows.iloc[idx]
+    records_by_order = {}
+    record_ranks = {}
+    for row in rows[header_idx + 1:]:
+        if not any(_cell_text(value) for value in row):
+            continue
         try:
             record = _parse_row(row, mapping)
             if record is None:
                 continue
             order_no = record["order_no"]
-            # 同一订单号只保留首次出现，避免重复
-            if order_no in seen_order_no:
-                continue
-            seen_order_no[order_no] = True
-            dates_set.add(record["order_date"])
-            new_records.append(record)
+            rank = _record_rank(row, mapping)
+            if order_no not in records_by_order or rank > record_ranks[order_no]:
+                records_by_order[order_no] = record
+                record_ranks[order_no] = rank
         except Exception:
             continue
+
+    new_records = list(records_by_order.values())
+    dates_set = {record["order_date"] for record in new_records}
 
     if not new_records:
         raise HTTPException(status_code=400, detail="未解析到有效数据")
