@@ -31,6 +31,11 @@ vi.mock('element-plus', () => ({
 import { api } from '../src/stores/user'
 import Roles from '../src/views/Roles.vue'
 
+const users = [
+  { id: 11, username: 'zhangsan', display_name: '张三', department_group_name: '一组' },
+  { id: 12, username: 'lisi', display_name: '李四', department_group_name: '二组' }
+]
+
 const role = {
   id: 7,
   name: '分析员',
@@ -98,8 +103,8 @@ const stubs = {
   'el-checkbox-group': { template: '<div class="el-checkbox-group-stub"><slot /></div>' },
   'el-radio-group': { template: '<div><slot /></div>' },
   'el-radio': { template: '<label><slot /></label>' },
-  'el-select': { template: '<div><slot /></div>' },
-  'el-option': { template: '<div />' },
+  'el-select': { template: '<div class="el-select-stub"><slot /></div>' },
+  'el-option': { props: ['label'], template: '<div class="el-option-stub">{{ label }}</div>' },
   'el-empty': { props: ['description'], template: '<div class="el-empty-stub">{{ description }}</div>' },
   'el-icon': { template: '<span><slot /></span>' },
   Search: { template: '<span />' },
@@ -132,8 +137,12 @@ beforeEach(() => {
   api.get.mockImplementation((url) => {
     if (url === '/roles/permissions') return Promise.resolve({ data: {} })
     if (url === '/roles/all') return Promise.resolve({ data: [role] })
+    if (url === '/roles/all-users') return Promise.resolve({ data: users })
+    if (url === '/roles/7/users') return Promise.resolve({ data: [users[0]] })
     return Promise.resolve({ data: [] })
   })
+  api.put.mockResolvedValue({ data: { id: 7 } })
+  api.post.mockResolvedValue({ data: { id: 7 } })
 })
 
 describe('Roles edit dialog permission panel', () => {
@@ -180,5 +189,29 @@ describe('Roles edit dialog permission panel', () => {
     await flushPromises()
 
     expect(wrapper.find('.permission-selected-count').text()).toContain('已选 0 /')
+  })
+})
+
+
+describe('Roles edit dialog included users tab', () => {
+  it('loads role members and all users in the included personnel tab', async () => {
+    const wrapper = await mountAndOpenEdit()
+    await flushPromises()
+
+    expect(api.get).toHaveBeenCalledWith('/roles/7/users')
+    expect(api.get).toHaveBeenCalledWith('/roles/all-users')
+    expect(wrapper.text()).toContain('包含人员')
+    expect(wrapper.text()).toContain('zhangsan (张三) - 一组')
+    expect(wrapper.text()).toContain('lisi (李四) - 二组')
+  })
+
+  it('saves selected role members when submitting the edit dialog', async () => {
+    const wrapper = await mountAndOpenEdit()
+    await flushPromises()
+
+    await findButton(wrapper, '确定').trigger('click')
+    await flushPromises()
+
+    expect(api.put).toHaveBeenCalledWith('/roles/7/users', { user_ids: [11] })
   })
 })

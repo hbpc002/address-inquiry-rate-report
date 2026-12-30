@@ -257,6 +257,43 @@
               </div>
             </div>
           </el-tab-pane>
+
+          <el-tab-pane name="users">
+            <template #label>
+              <span class="permission-tab-label">
+                <span>包含人员</span>
+                <el-tag
+                  size="small"
+                  effect="plain"
+                  :type="form.user_ids.length ? 'success' : 'info'"
+                >
+                  {{ form.user_ids.length }}
+                </el-tag>
+              </span>
+            </template>
+
+            <el-form-item label="包含人员">
+              <el-select
+                v-model="form.user_ids"
+                multiple
+                filterable
+                collapse-tags
+                collapse-tags-tooltip
+                placeholder="搜索并选择人员"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="u in allUsers"
+                  :key="u.id"
+                  :label="formatUserLabel(u)"
+                  :value="u.id"
+                />
+              </el-select>
+              <div class="form-tip">
+                选择属于该角色的人员，保存角色后会同步更新角色成员。
+              </div>
+            </el-form-item>
+          </el-tab-pane>
         </el-tabs>
       </el-form>
       <template #footer>
@@ -322,7 +359,8 @@ const activeTab = ref('basic')
 const permissionSearch = ref('')
 const permissionGroupFilter = ref('all')
 const onlySelected = ref(false)
-const form = reactive({ id: null, name: '', description: '', data_scope: 'all', employee_write_scope: 'dept', data_scope_config: {}, permissions: [] })
+const userAssignmentLoaded = ref(true)
+const form = reactive({ id: null, name: '', description: '', data_scope: 'all', employee_write_scope: 'dept', data_scope_config: {}, permissions: [], user_ids: [] })
 const scopeModuleRows = Object.entries(DATA_SCOPE_MODULES).map(([key, label]) => ({ key, label }))
 const accessStatsPageOptions = getTrackablePages()
 
@@ -516,13 +554,18 @@ function handleAdd() {
     employee_write_scope: 'dept',
     data_scope_config: {},
     permissions: [...allKeys.value],
+    user_ids: [],
   })
   isEdit.value = false
+  userAssignmentLoaded.value = true
   resetPermissionView()
   dialogVisible.value = true
+  if (userStore.hasPermission('roles.manage')) {
+    loadAllUsers()
+  }
 }
 
-function handleEdit(row) {
+async function handleEdit(row) {
   const perms = parsePermissions(row.permissions)
   Object.assign(form, {
     id: row.id,
@@ -532,9 +575,23 @@ function handleEdit(row) {
     employee_write_scope: row.employee_write_scope || 'dept',
     data_scope_config: parseScopeConfig(row.data_scope_config),
     permissions: Object.keys(perms),
+    user_ids: [],
   })
   isEdit.value = true
   resetPermissionView()
+  userAssignmentLoaded.value = false
+  if (userStore.hasPermission('roles.manage')) {
+    loadAllUsers()
+    try {
+      const users = await fetchRoleUsers(row.id)
+      if (form.id !== row.id) return
+      form.user_ids = users.map(u => u.id)
+      userAssignmentLoaded.value = true
+    } catch (e) {
+      if (form.id !== row.id) return
+      ElMessage.error('加载角色人员失败')
+    }
+  }
   dialogVisible.value = true
 }
 
@@ -562,6 +619,7 @@ async function handleSubmit() {
     for (const key of allKeys.value) {
       if (!permObj[key]) permObj[key] = false
     }
+    let roleId = form.id
     if (isEdit.value) {
       await api.put(`/roles/${form.id}`, {
         permissions: permObj,
@@ -572,7 +630,7 @@ async function handleSubmit() {
       })
       ElMessage.success('更新成功')
     } else {
-      await api.post('/roles', {
+      const res = await api.post('/roles', {
         name: form.name,
         description: form.description,
         data_scope: form.data_scope,
@@ -580,7 +638,11 @@ async function handleSubmit() {
         data_scope_config: scopeConfig,
         permissions: permObj,
       })
+      roleId = res.data?.id
       ElMessage.success('创建成功')
+    }
+    if (roleId && userStore.hasPermission('roles.manage') && userAssignmentLoaded.value) {
+      await api.put(`/roles/${roleId}/users`, { user_ids: form.user_ids })
     }
     dialogVisible.value = false
     loadData()
@@ -611,10 +673,15 @@ async function loadAllUsers() {
   }
 }
 
+async function fetchRoleUsers(roleId) {
+  const res = await api.get(`/roles/${roleId}/users`)
+  return res.data || []
+}
+
 async function loadRoleUsers(roleId) {
   try {
-    const res = await api.get(`/roles/${roleId}/users`)
-    assignUserIds.value = res.data.map(u => u.id)
+    const users = await fetchRoleUsers(roleId)
+    assignUserIds.value = users.map(u => u.id)
   } catch (e) {
     ElMessage.error('加载已分配用户失败')
   }
