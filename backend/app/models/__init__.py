@@ -23,6 +23,10 @@ from app.models.agent_conversation import AgentConversation
 from app.models.agent_message import AgentMessage
 from app.models.page_visit import PageVisit
 from app.models.click_event import ClickEvent
+from app.models.contract_reminder import (
+    ContractRosterEntry, ContractRosterImport, ContractReminderSetting,
+    ContractReminderRun, ContractReminderDelivery,
+)
 
 __all__ = [
     "Base",
@@ -54,4 +58,9 @@ __all__ = [
     "AgentMessage",
     "PageVisit",
     "ClickEvent",
+    "ContractRosterEntry",
+    "ContractRosterImport",
+    "ContractReminderSetting",
+    "ContractReminderRun",
+    "ContractReminderDelivery",
 ]

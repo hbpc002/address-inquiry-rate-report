@@ -12,6 +12,7 @@ export const ACCESS_ROUTES = [
   { path: '/reports', permission: 'reports.view' },
   { path: '/schedules', permission: 'schedules.view' },
   { path: '/employees', permission: 'employees.view' },
+  { path: '/contract-reminders', permission: 'contract_reminders.view' },
   { path: '/checkins', permission: 'checkins.view' },
   { path: '/training-records', permission: 'training_records.view' },
   { path: '/workloads', permission: 'workload.view' },

@@ -11,6 +11,11 @@ SYSTEM_TABLES = frozenset({
     "agent_messages",
     "page_visits",
     "click_events",
+    "contract_roster_entries",
+    "contract_roster_imports",
+    "contract_reminder_settings",
+    "contract_reminder_runs",
+    "contract_reminder_deliveries",
 })
 
 TABLE_CATALOG = [

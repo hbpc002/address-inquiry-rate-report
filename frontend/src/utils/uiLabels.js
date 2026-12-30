@@ -19,6 +19,7 @@ export const UI_LABEL_ITEMS = [
   { key: 'menu_data', label: '菜单分组·数据管理', default: '数据管理' },
   { key: 'schedules', label: '排班管理', default: '排班管理' },
   { key: 'employees', label: '员工管理', default: '员工管理' },
+  { key: 'contract_reminders', label: '合约到期提醒', default: '合约到期提醒' },
   { key: 'checkins', label: '签到记录', default: '签到记录' },
   { key: 'training_records', label: '培训记录', default: '培训记录' },
   { key: 'workload', label: '工作量详单', default: '工作量详单' },

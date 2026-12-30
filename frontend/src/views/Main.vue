@@ -65,6 +65,9 @@
           <el-menu-item v-if="userStore.canView('employees')" index="/employees">
             <span>{{ ui.labels.employees }}</span>
           </el-menu-item>
+          <el-menu-item v-if="userStore.canView('contract_reminders')" index="/contract-reminders">
+            <span>{{ ui.labels.contract_reminders }}</span>
+          </el-menu-item>
           <el-menu-item v-if="userStore.canView('checkins')" index="/checkins">
             <span>{{ ui.labels.checkins }}</span>
           </el-menu-item>
@@ -196,6 +199,7 @@ const canViewSystem = computed(() => SYSTEM_ITEMS.some(i => userStore.canView(i.
 const DATA_ITEMS = [
   { path: '/schedules', key: 'schedules' },
   { path: '/employees', key: 'employees' },
+  { path: '/contract-reminders', key: 'contract_reminders' },
   { path: '/checkins', key: 'checkins' },
   { path: '/training-records', key: 'training_records' },
   { path: '/workloads', key: 'workload' },

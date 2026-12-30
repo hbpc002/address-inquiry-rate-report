@@ -49,6 +49,10 @@ def init_db():
     from app.models.agent_message import AgentMessage
     from app.models.page_visit import PageVisit
     from app.models.click_event import ClickEvent
+    from app.models.contract_reminder import (
+        ContractRosterEntry, ContractRosterImport, ContractReminderSetting,
+        ContractReminderRun, ContractReminderDelivery,
+    )
 
     Base.metadata.create_all(bind=engine)
     _migrate_db()

@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from app.models.database import init_db
 from app.api import auth, employees, shift_types, schedules, checkins, reports, system, users, work_hour_thresholds, attendance_config, roles, announcements, workloads, salary_config, field_annotations, training_records, department_groups
 from app.api import llm_providers, agent, agent_conversations, ui_config, broadband, agent_settings, marketing, marketing_opening, cross_marketing, old_package_migration
-from app.api import page_visits
+from app.api import page_visits, contract_reminders
 from app.models.database import SessionLocal
 import asyncio
 import json
@@ -106,6 +106,7 @@ app.include_router(cross_marketing.router)
 app.include_router(old_package_migration.router)
 app.include_router(agent_settings.router)
 app.include_router(page_visits.router)
+app.include_router(contract_reminders.router)
 
 UPLOAD_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads"

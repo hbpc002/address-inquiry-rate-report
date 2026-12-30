@@ -31,6 +31,12 @@ const routes = [
         meta: { permission: 'employees.view', title: '员工管理' }
       },
       {
+        path: 'contract-reminders',
+        name: 'ContractReminders',
+        component: () => import('../views/ContractReminders.vue'),
+        meta: { permission: 'contract_reminders.view', title: '合约到期提醒' }
+      },
+      {
         path: 'schedules',
         name: 'Schedules',
         component: () => import('../views/Schedules.vue'),

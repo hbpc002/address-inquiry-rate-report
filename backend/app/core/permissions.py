@@ -244,6 +244,21 @@ PERMISSION_REGISTRY = {
             "edit": "编辑",
         },
     },
+    "contract_reminders": {
+        "label": "合约到期提醒",
+        "group": "人事管理",
+        "order": 49,
+        "default_roles": [],
+        "permissions": {
+            "view": "查看台账与统计",
+            "maintain": "维护花名册",
+            "upload": "导入花名册",
+            "export": "导出花名册",
+            "settings": "配置提醒与Webhook",
+            "test": "测试与立即推送",
+            "logs": "查看日志",
+        },
+    },
     "system": {
         "label": "系统管理",
         "group": "系统管理",
