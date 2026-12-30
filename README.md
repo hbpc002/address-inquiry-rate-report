@@ -1267,6 +1267,7 @@ def get_default_permissions(role_name):
 | v1.17 | 2026-12-15 | 新增交叉营销日报导入与报表、日/月目标完成时序、营销设置默认目标及角色权限 |
 | v1.18 | 2026-12-15 | 交叉营销合计完成时序改为按累计用户数与默认转化率计算，默认转化率 15.21% |
 | v1.19 | 2026-12-26 | 新增旧套餐迁转 CSV 按天上传统计与多维度报表、班组组长展示及明细导出 |
+| v1.20 | 2026-12-30 | 优化旧套餐迁转报表聚合性能，报表隐藏用户标签表命中、直办命中与员工明细展示 |
 
 ---
 
@@ -1485,10 +1486,10 @@ def get_default_permissions(role_name):
 | POST | `/api/old-package-migrations/import` | 导入旧套餐迁转 CSV，按数据日期覆盖更新，支持 `force=true` 覆盖确认 |
 | GET | `/api/old-package-migrations` | 分页查询旧套餐迁转明细，支持日期、员工、班组、方向、产品、命中标记等筛选 |
 | GET | `/api/old-package-migrations/export` | 导出旧套餐迁转明细 CSV |
-| GET | `/api/old-package-migrations/report` | 旧套餐迁转多维汇总：员工/班组/班级/按日/方向/旧套餐/新套餐 |
+| GET | `/api/old-package-migrations/report` | 旧套餐迁转多维汇总：班组/班级/按日/方向/旧套餐/新套餐 |
 | GET | `/api/old-package-migrations/report/details` | 分页查询旧套餐迁转报表接触明细 |
 | GET | `/api/old-package-migrations/report/details/export` | 导出旧套餐迁转报表接触明细 CSV |
-| GET | `/api/old-package-migrations/report/export` | 按指定维度导出旧套餐迁转汇总 CSV |
+| GET | `/api/old-package-migrations/report/export` | 按指定维度导出旧套餐迁转汇总 CSV（默认班组维度） |
 | DELETE | `/api/old-package-migrations/by-date` | 按数据日期删除（仅全部数据范围） |
 | DELETE | `/api/old-package-migrations/import/{batch}` | 按导入批次删除（仅全部数据范围） |
 | DELETE | `/api/old-package-migrations/{id}` | 删除单条记录（仅全部数据范围） |
@@ -1497,7 +1498,7 @@ def get_default_permissions(role_name):
 
 - 功能入口：
   - 旧套餐迁转数据：`/old-package-migrations`，权限 `old_package_migration.view` / `upload` / `delete` / `export`，用于按天导入 CSV、查询明细、删除与导出。
-  - 旧套餐迁转报表：`/old-package-migration-report`，权限 `old_package_migration_report.view` / `export`，提供汇总指标、多维统计与 CSV 导出（报表页不展示接触明细）。页面上方展示迁转量主指标及“迁转量为主 + 接触量副轴”的班组、每日趋势图表，并新增“迁转新产品排行 TOP10”横向柱状图；明细表格默认按迁转量降序排序。
+  - 旧套餐迁转报表：`/old-package-migration-report`，权限 `old_package_migration_report.view` / `export`，提供汇总指标、多维统计与 CSV 导出（报表页不展示接触明细、用户标签表命中量和直办命中量，不展示员工维度及员工明细，保留接触量）。页面上方展示迁转量主指标及“迁转量为主 + 接触量副轴”的班组、每日趋势图表，并新增“迁转新产品排行 TOP10”横向柱状图；明细表格默认按迁转量降序排序，默认维度为班组。
 - 数据独立存储于 `old_package_migration_records`，表唯一键为 `(record_date, contact_id)`。
 - 源数据为 T-2 旧套餐迁转查询结果 CSV，支持英文表头（`CONTACT_ID`、`MONTH_ID`、`DAY_ID`、`CODE_CONTACT_DIRECTION`、`USER_CODE`、`CREATE_NAME`、`SERVICE_NO`、`hit_user_info`、`hit_old_product`、`hit_xs`、`old_product_id`、`old_product_name`、`new_product_id`、`new_product_name`）及对应中文表头。
 - 数据日期由 `MONTH_ID + DAY_ID` 派生；方向码 `01/02/03/04` 分别映射为 `呼入/呼出/呼出失败/呼入失败`，同时兼容中文方向值。
@@ -1505,9 +1506,11 @@ def get_default_permissions(role_name):
 - 覆盖保护：若任一天已有数据条数多于本次文件条数，接口返回 `409`（`detail.code=import_overwrite_confirm`，附带逐日 `existing`/`incoming`）且不删除任何数据；前端确认后带 `force=true` 重试才执行覆盖。
 - 用户工号 `user_code` 匹配员工表 `emp_no`，获取姓名、班组、部门、班级和组长；未匹配时姓名回退 CSV 值，班组显示“未匹配班组”。
 - 统计口径：
-  - 接触量 = 按 `contact_id` 去重计数；用户标签表/旧产品/直办命中量按对应命中字段去重计数。
-  - 迁转量 = `hit_old_product=1` 且 `hit_xs=1` 的接触量；各命中率、迁转率 = 对应数量 / 接触量（分母为 0 时为空）。
+  - 接触量 = 按 `contact_id` 去重计数；旧产品命中量 = `hit_old_product=1` 的接触量。
+  - 迁转量 = `hit_old_product=1` 且 `hit_xs=1` 的接触量；旧产品命中率、迁转率 = 对应数量 / 接触量（分母为 0 时为空）。
   - 呼入量/呼出量按方向前缀统计（含呼入失败/呼出失败）。
-- 报表支持员工、班组、班级、按日、呼入呼出、旧套餐、新套餐维度；班组维度展示组长。报表统计单次加载并单次遍历聚合，避免重复查询全量明细。
+  - 数据管理明细仍保留用户标签表命中、直办命中标记及筛选能力；报表页和报表接口不再返回这两项命中指标。
+- 报表支持班组、班级、按日、呼入呼出、旧套餐、新套餐维度，班组维度展示组长；员工筛选仍可用于过滤报表，但不再展示员工明细维度。CSV 导出默认使用班组维度，不再支持员工维度。
+- 报表统计通过数据库 `GROUPING SETS` 一次扫描完成各维度聚合和筛选条件下推，避免加载全量 ORM 明细后在 Python 中聚合；存在员工相关筛选时补充一次数据库端选项查询。
 - 数据范围接入 `old_package_migration` 与 `old_package_migration_report`，按用户部门组过滤；删除接口需全部数据范围。
 - 支持筛选日期/月份区间及部门组、班组、班级、员工、工号、方向、新旧产品、命中标记等；明细及报表均支持 CSV 导出。

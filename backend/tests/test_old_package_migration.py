@@ -209,20 +209,21 @@ class TestOldPackageMigration:
         ).json()
         stats = report["stats"]
         assert stats["contact_count"] == 4
-        assert stats["hit_user_info_count"] == 3
         assert stats["hit_old_product_count"] == 2
-        assert stats["hit_xs_count"] == 2
         assert stats["migration_count"] == 1
         assert stats["call_in_count"] == 2
         assert stats["call_out_count"] == 2
-        assert stats["hit_user_info_rate"] == 0.75
+        assert stats["hit_old_product_rate"] == 0.5
         assert stats["migration_rate"] == 0.25
         assert stats["people_count"] == 3
-
-        emp1 = next(item for item in report["employees"] if item["user_code"] == "KF001")
-        assert emp1["contact_count"] == 2
-        assert emp1["migration_count"] == 1
-        assert emp1["migration_rate"] == 0.5
+        for removed in (
+            "hit_user_info_count",
+            "hit_user_info_rate",
+            "hit_xs_count",
+            "hit_xs_rate",
+        ):
+            assert removed not in stats
+        assert "employees" not in report
 
         team = next(item for item in report["teams"] if item["team"] == "热线1组")
         assert team["leader"] == "赵组长"
@@ -253,6 +254,24 @@ class TestOldPackageMigration:
         assert "组长" in text
         assert "赵组长" in text
         assert "50.00%" in text
+        assert "用户标签表命中" not in text
+        assert "直办命中" not in text
+        assert "客服工号" not in text
+
+        default_export = client.get(
+            "/api/old-package-migrations/report/export",
+            params={"year_month": "2026-11"},
+        )
+        assert default_export.status_code == 200
+        default_text = default_export.content.decode("utf-8-sig")
+        assert default_text.splitlines()[0].startswith("部门组,部门,班组,组长,人数")
+        assert "客服工号" not in default_text
+
+        invalid_export = client.get(
+            "/api/old-package-migrations/report/export",
+            params={"year_month": "2026-11", "dimension": "employee"},
+        )
+        assert invalid_export.status_code == 400
 
         detail_export = client.get(
             "/api/old-package-migrations/report/details/export",
@@ -274,7 +293,9 @@ class TestOldPackageMigration:
             params={"year_month": "2026-11", "team": "热线1组"},
         ).json()
         assert by_team["stats"]["contact_count"] == 2
-        assert [item["user_code"] for item in by_team["employees"]] == ["KF001"]
+        assert "employees" not in by_team
+        assert [item["team"] for item in by_team["teams"]] == ["热线1组"]
+        assert set(by_team["options"]["teams"]) == {"热线1组", "热线2组"}
 
         by_direction = client.get(
             "/api/old-package-migrations/report",
@@ -404,8 +425,10 @@ class TestOldPackageMigration:
             report = client.get(
                 "/api/old-package-migrations/report", params={"year_month": "2026-11"}
             ).json()
-            assert [item["user_code"] for item in report["employees"]] == ["KF001"]
+            assert "employees" not in report
+            assert [item["team"] for item in report["teams"]] == ["热线1组"]
             assert report["stats"]["contact_count"] == 1
+            assert report["stats"]["migration_count"] == 1
 
             denied = client.post(
                 "/api/old-package-migrations/import",

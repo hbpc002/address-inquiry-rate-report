@@ -58,22 +58,17 @@ const item = {
 
 const stats = {
   contact_count: 4,
-  hit_user_info_count: 3,
   hit_old_product_count: 2,
-  hit_xs_count: 2,
   migration_count: 1,
   call_in_count: 2,
   call_out_count: 2,
-  hit_user_info_rate: 0.75,
   hit_old_product_rate: 0.5,
-  hit_xs_rate: 0.5,
   migration_rate: 0.25,
   people_count: 3
 }
 
 const report = {
   stats,
-  employees: [{ user_code: 'KF001', name: '张三', team: '热线1组', contact_count: 2, migration_count: 1, migration_rate: 0.5 }],
   teams: [
     { team: '热线1组', dept: '客服部', dept_group: '', leader: '赵组长', people: 2, contact_count: 3, migration_count: 1, migration_rate: 0.3333 },
     { team: '热线2组', dept: '客服部', dept_group: '', leader: '钱组长', people: 4, contact_count: 30, migration_count: 3, migration_rate: 0.1 }
@@ -206,11 +201,17 @@ describe('旧套餐迁转报表页', () => {
     expect(wrapper.text()).toContain('旧套餐迁转报表')
   })
 
-  it('不展示接触明细且不请求明细接口', async () => {
+  it('默认展示班组，不请求明细且隐藏用户标签、直办和员工维度', async () => {
     const wrapper = await mountReport()
     const state = wrapper.vm.$.setupState
     expect(wrapper.text()).not.toContain('接触明细')
-    expect(state.activeTab).toBe('employee')
+    expect(wrapper.text()).not.toContain('用户标签表命中')
+    expect(wrapper.text()).not.toContain('直办命中')
+    expect(state.activeTab).toBe('team')
+    expect(state.stats.contact_count).toBe(4)
+    expect(state.stats).not.toHaveProperty('hit_user_info_count')
+    expect(state.stats).not.toHaveProperty('hit_xs_count')
+    expect(state.dimensionRows[0].team).toBe('热线1组')
     expect(api.get).not.toHaveBeenCalledWith(
       '/old-package-migrations/report/details',
       expect.anything()

@@ -9,12 +9,14 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.core.data_scope import (
     apply_old_package_migration_scope,
     build_department_group_context,
+    get_user_scope_paths,
+    is_all_scope,
     require_all_scope,
 )
 from app.core.security import get_current_user, require_permission
@@ -24,6 +26,7 @@ from app.core.team_identity import (
     effective_team,
 )
 from app.models.database import get_db
+from app.models.department_group import DepartmentGroup, DepartmentGroupPath
 from app.models.employee import Employee
 from app.models.old_package_migration import OldPackageMigrationRecord
 from app.utils.logger import log_operation
@@ -763,61 +766,239 @@ def export_old_package_migrations(
     )
 
 
-def _new_bucket() -> Dict[str, set]:
-    return {
-        "contacts": set(),
-        "user_info": set(),
-        "old_product": set(),
-        "xs": set(),
-        "migration": set(),
-        "inbound": set(),
-        "outbound": set(),
-        "people": set(),
-    }
-
-
-def _bucket_add(bucket: Dict[str, set], record: OldPackageMigrationRecord):
-    contact_id = record.contact_id or f"id:{record.id}"
-    bucket["contacts"].add(contact_id)
-    bucket["people"].add(_norm_emp_no(record.user_code) or UNASSIGNED_EMP)
-    if record.hit_user_info:
-        bucket["user_info"].add(contact_id)
-    if record.hit_old_product:
-        bucket["old_product"].add(contact_id)
-    if record.hit_xs:
-        bucket["xs"].add(contact_id)
-    if record.hit_old_product and record.hit_xs:
-        bucket["migration"].add(contact_id)
-    direction = record.code_contact_direction or ""
-    if direction.startswith("呼入"):
-        bucket["inbound"].add(contact_id)
-    elif direction.startswith("呼出"):
-        bucket["outbound"].add(contact_id)
-
-
 def _rate(numerator: int, denominator: int) -> Optional[float]:
     return round(numerator / denominator, 4) if denominator else None
 
 
-def _finalize_bucket(bucket: Dict[str, set]) -> Dict[str, Any]:
-    contact_count = len(bucket["contacts"])
-    hit_user_info_count = len(bucket["user_info"])
-    hit_old_product_count = len(bucket["old_product"])
-    hit_xs_count = len(bucket["xs"])
-    migration_count = len(bucket["migration"])
+def _grouping_mask(total: int, grouped: tuple[int, ...]) -> int:
+    grouped_set = set(grouped)
+    return sum(
+        1 << (total - 1 - index)
+        for index in range(total)
+        if index not in grouped_set
+    )
+
+
+def _department_group_entries(db: Session) -> List[Tuple[str, str, int]]:
+    rows = (
+        db.query(DepartmentGroupPath.path, DepartmentGroup.name, DepartmentGroup.id)
+        .join(DepartmentGroup, DepartmentGroup.id == DepartmentGroupPath.group_id)
+        .filter(DepartmentGroup.is_active.is_(True))
+        .all()
+    )
+    rows.sort(key=lambda item: (-len((item[0] or "").strip()), item[2]))
+    return [
+        ((path or "").strip(), name, group_id)
+        for path, name, group_id in rows
+        if (path or "").strip() and name
+    ]
+
+
+def _resolve_department_group(dept: Optional[str], entries: List[Tuple[str, str, int]]) -> str:
+    target = (dept or "").strip()
+    if not target:
+        return ""
+    for path, name, _group_id in entries:
+        if target.startswith(path):
+            return name
+    return ""
+
+
+def _report_sql_expressions(entries: List[Tuple[str, str, int]]):
+    dept_expr = "COALESCE(NULLIF(TRIM(e.assign_dept), ''), TRIM(e.dept), '')"
+    team_expr = (
+        "COALESCE(NULLIF(TRIM(e.assign_team), ''), NULLIF(TRIM(e.team), ''), :unassigned_team)"
+    )
+    class_expr = f"REGEXP_REPLACE({team_expr}, '[0-9]+组$', '')"
+    if entries:
+        cases = " ".join(
+            f"WHEN {dept_expr} LIKE :group_path_{index} THEN :group_name_{index}"
+            for index in range(len(entries))
+        )
+        group_expr = f"(CASE {cases} ELSE '' END)"
+    else:
+        group_expr = "''"
+    return dept_expr, team_expr, class_expr, group_expr
+
+
+def _report_conditions(
+    filters: Dict[str, Any],
+    current_user: dict,
+    module: str,
+    entries: List[Tuple[str, str, int]],
+    start: date,
+    end: date,
+    include_employee_filters: bool = True,
+):
+    dept_expr, team_expr, class_expr, group_expr = _report_sql_expressions(entries)
+    conditions: List[str] = []
+    params: Dict[str, Any] = {
+        "start_date": start,
+        "end_date": end,
+        "unassigned_team": UNASSIGNED_TEAM,
+        "unassigned_emp": UNASSIGNED_EMP,
+    }
+    for index, (path, name, _group_id) in enumerate(entries):
+        params[f"group_path_{index}"] = f"{path}%"
+        params[f"group_name_{index}"] = name
+
+    if not is_all_scope(current_user, module):
+        paths = get_user_scope_paths(current_user)
+        if not paths:
+            conditions.append("FALSE")
+        else:
+            scope_clauses = []
+            for index, path in enumerate(paths):
+                params[f"scope_path_{index}"] = f"{path}%"
+                scope_clauses.append(f"e.dept LIKE :scope_path_{index}")
+            conditions.append("(" + " OR ".join(scope_clauses) + ")")
+
+    conditions.append("r.record_date >= :start_date")
+    conditions.append("r.record_date <= :end_date")
+
+    filters = filters or {}
+    if filters.get("user_code"):
+        conditions.append("r.user_code ILIKE :user_code")
+        params["user_code"] = f"%{filters['user_code']}%"
+    if filters.get("direction"):
+        conditions.append("r.code_contact_direction = :direction")
+        params["direction"] = filters["direction"]
+    for field in (
+        "old_product_id",
+        "old_product_name",
+        "new_product_id",
+        "new_product_name",
+        "service_no",
+    ):
+        if filters.get(field):
+            conditions.append(f"r.{field} ILIKE :{field}")
+            params[field] = f"%{filters[field]}%"
+    for field in ("hit_user_info", "hit_old_product", "hit_xs"):
+        flag = _flag_filter(filters.get(field))
+        if flag is not None:
+            conditions.append(f"r.{field} = :{field}")
+            params[field] = flag
+
+    if include_employee_filters:
+        if filters.get("dept"):
+            conditions.append(f"{dept_expr} = :dept")
+            params["dept"] = str(filters["dept"]).strip()
+        if filters.get("department_group"):
+            conditions.append(f"{group_expr} = :department_group")
+            params["department_group"] = str(filters["department_group"]).strip()
+        if filters.get("team"):
+            conditions.append(f"{team_expr} = :team")
+            params["team"] = str(filters["team"]).strip()
+        if filters.get("class_name"):
+            conditions.append(f"{class_expr} = :class_name")
+            params["class_name"] = str(filters["class_name"]).strip()
+        if filters.get("name"):
+            conditions.append(
+                "(COALESCE(NULLIF(TRIM(e.name), ''), r.create_name, '') || ' ' || "
+                "COALESCE(r.create_name, '')) ILIKE :name"
+            )
+            params["name"] = f"%{str(filters['name']).strip()}%"
+
+    return conditions, params, dept_expr, team_expr, class_expr
+
+
+def _report_base_sql(conditions: List[str], dept_expr: str, team_expr: str, class_expr: str) -> str:
+    return f"""
+        SELECT
+            r.record_date,
+            r.contact_id,
+            r.hit_old_product,
+            r.hit_xs,
+            {dept_expr} AS dept,
+            {team_expr} AS team,
+            {class_expr} AS class_name,
+            COALESCE(NULLIF(r.code_contact_direction, ''), '未识别') AS direction,
+            r.code_contact_direction AS raw_direction,
+            COALESCE(r.old_product_id, '') AS old_product_id,
+            COALESCE(r.old_product_name, '') AS old_product_name,
+            COALESCE(r.new_product_id, '') AS new_product_id,
+            COALESCE(r.new_product_name, '') AS new_product_name,
+            COALESCE(NULLIF(UPPER(TRIM(r.user_code)), ''), :unassigned_emp) AS person_key
+        FROM old_package_migration_records r
+        LEFT JOIN employees e ON UPPER(TRIM(e.emp_no)) = UPPER(TRIM(r.user_code))
+        WHERE {' AND '.join(conditions)}
+    """
+
+
+def _report_metrics_from_row(row) -> Dict[str, Any]:
+    contact_count = int(row["contact_count"] or 0)
+    hit_old_product_count = int(row["hit_old_product_count"] or 0)
+    migration_count = int(row["migration_count"] or 0)
     return {
         "contact_count": contact_count,
-        "hit_user_info_count": hit_user_info_count,
         "hit_old_product_count": hit_old_product_count,
-        "hit_xs_count": hit_xs_count,
         "migration_count": migration_count,
-        "call_in_count": len(bucket["inbound"]),
-        "call_out_count": len(bucket["outbound"]),
-        "hit_user_info_rate": _rate(hit_user_info_count, contact_count),
+        "call_in_count": int(row["call_in_count"] or 0),
+        "call_out_count": int(row["call_out_count"] or 0),
         "hit_old_product_rate": _rate(hit_old_product_count, contact_count),
-        "hit_xs_rate": _rate(hit_xs_count, contact_count),
         "migration_rate": _rate(migration_count, contact_count),
     }
+
+
+def _collect_options_from_query(
+    db: Session,
+    conditions: List[str],
+    params: Dict[str, Any],
+    dept_expr: str,
+    team_expr: str,
+    class_expr: str,
+):
+    base_sql = _report_base_sql(conditions, dept_expr, team_expr, class_expr)
+    sql = f"""
+        WITH base AS ({base_sql})
+        SELECT
+            GROUPING(team, class_name, raw_direction, old_product_id, old_product_name,
+                     new_product_id, new_product_name) AS gmask,
+            team, class_name, raw_direction, old_product_id, old_product_name,
+            new_product_id, new_product_name
+        FROM base
+        GROUP BY GROUPING SETS (
+            (team),
+            (class_name),
+            (raw_direction),
+            (old_product_id, old_product_name),
+            (new_product_id, new_product_name)
+        )
+    """
+    rows = db.execute(text(sql), params).mappings().all()
+    total = 7
+    masks = {
+        "team": _grouping_mask(total, (0,)),
+        "class": _grouping_mask(total, (1,)),
+        "direction": _grouping_mask(total, (2,)),
+        "old_product": _grouping_mask(total, (3, 4)),
+        "new_product": _grouping_mask(total, (5, 6)),
+    }
+    result = {
+        "teams": set(),
+        "classes": set(),
+        "directions": set(),
+        "old_products": set(),
+        "new_products": set(),
+    }
+    for row in rows:
+        mask = int(row["gmask"])
+        if mask == masks["team"]:
+            if row["team"] and row["team"] != UNASSIGNED_TEAM:
+                result["teams"].add(row["team"])
+        elif mask == masks["class"]:
+            if row["class_name"] and row["class_name"] != UNASSIGNED_TEAM:
+                result["classes"].add(row["class_name"])
+        elif mask == masks["direction"]:
+            if row["raw_direction"]:
+                result["directions"].add(row["raw_direction"])
+        elif mask == masks["old_product"]:
+            if row["old_product_name"]:
+                result["old_products"].add(row["old_product_name"])
+        elif mask == masks["new_product"]:
+            if row["new_product_name"]:
+                result["new_products"].add(row["new_product_name"])
+    return result
 
 
 def _compute_report(
@@ -827,187 +1008,213 @@ def _compute_report(
     filters: Dict[str, Any],
     current_user: dict,
 ) -> Dict[str, Any]:
-    all_records = _load_records(
-        db,
+    entries = _department_group_entries(db)
+    conditions, params, dept_expr, team_expr, class_expr = _report_conditions(
+        filters,
         current_user,
         "old_package_migration_report",
+        entries,
         start,
         end,
-        user_code=filters.get("user_code"),
-        direction=filters.get("direction"),
-        old_product_id=filters.get("old_product_id"),
-        old_product_name=filters.get("old_product_name"),
-        new_product_id=filters.get("new_product_id"),
-        new_product_name=filters.get("new_product_name"),
-        service_no=filters.get("service_no"),
-        hit_user_info=filters.get("hit_user_info"),
-        hit_old_product=filters.get("hit_old_product"),
-        hit_xs=filters.get("hit_xs"),
-        ordered=False,
+        include_employee_filters=True,
     )
-    emps = _emp_map(db)
-    department_groups, resolve_group = build_department_group_context(db)
-    leader_map = build_team_leader_map(emps.values())
-
-    option_teams = set()
-    option_classes = set()
-    option_directions = set()
-    option_old_products = set()
-    option_new_products = set()
-
-    employees: Dict[str, Dict[str, Any]] = {}
-    teams: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
-    classes: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
-    days: Dict[str, Dict[str, Any]] = {}
-    directions: Dict[str, Dict[str, Any]] = {}
-    old_products: Dict[Tuple[str, str], Dict[str, Any]] = {}
-    new_products: Dict[Tuple[str, str], Dict[str, Any]] = {}
-    total_bucket = _new_bucket()
-
-    for record in all_records:
-        emp = emps.get(_norm_emp_no(record.user_code))
-        meta = _record_meta(record, emp)
-        if meta["team"] and meta["team"] != UNASSIGNED_TEAM:
-            option_teams.add(meta["team"])
-        if meta["class_name"] and meta["class_name"] != UNASSIGNED_TEAM:
-            option_classes.add(meta["class_name"])
-        if record.code_contact_direction:
-            option_directions.add(record.code_contact_direction)
-        if record.old_product_name:
-            option_old_products.add(record.old_product_name)
-        if record.new_product_name:
-            option_new_products.add(record.new_product_name)
-        if not _matches_employee_filters(record, emp, meta, filters, resolve_group):
-            continue
-
-        user_code_key = _norm_emp_no(record.user_code) or UNASSIGNED_EMP
-        dept_group = resolve_group(meta["dept"])
-        emp_bucket = employees.setdefault(
-            user_code_key,
-            {
-                **_new_bucket(),
-                "user_code": record.user_code or "",
-                "name": meta["name"],
-                "team": meta["team"],
-                "dept": meta["dept"],
-                "dept_group": dept_group,
-                "class_name": meta["class_name"],
-            },
+    base_sql = _report_base_sql(conditions, dept_expr, team_expr, class_expr)
+    report_sql = f"""
+        WITH base AS ({base_sql})
+        SELECT
+            GROUPING(dept, team, class_name, record_date, direction,
+                     old_product_id, old_product_name, new_product_id, new_product_name) AS gmask,
+            dept, team, class_name, record_date, direction,
+            old_product_id, old_product_name, new_product_id, new_product_name,
+            COUNT(DISTINCT contact_id) AS contact_count,
+            COUNT(DISTINCT CASE WHEN hit_old_product THEN contact_id END) AS hit_old_product_count,
+            COUNT(DISTINCT CASE WHEN hit_old_product AND hit_xs THEN contact_id END) AS migration_count,
+            COUNT(DISTINCT CASE WHEN direction LIKE '呼入%' THEN contact_id END) AS call_in_count,
+            COUNT(DISTINCT CASE WHEN direction LIKE '呼出%' THEN contact_id END) AS call_out_count,
+            COUNT(DISTINCT person_key) AS people
+        FROM base
+        GROUP BY GROUPING SETS (
+            (),
+            (dept, team),
+            (dept, class_name),
+            (record_date),
+            (direction),
+            (old_product_id, old_product_name),
+            (new_product_id, new_product_name)
         )
-        _bucket_add(emp_bucket, record)
+    """
+    rows = db.execute(text(report_sql), params).mappings().all()
 
-        team_bucket = teams.setdefault(
-            (meta["dept"], dept_group, meta["team"]),
-            {
-                **_new_bucket(),
-                "dept": meta["dept"],
-                "dept_group": dept_group,
-                "team": meta["team"],
-                "leader": leader_map.get((meta["dept"], meta["team"]), ""),
-            },
-        )
-        _bucket_add(team_bucket, record)
+    total_groups = 9
+    stats_mask = _grouping_mask(total_groups, ())
+    team_mask = _grouping_mask(total_groups, (0, 1))
+    class_mask = _grouping_mask(total_groups, (0, 2))
+    day_mask = _grouping_mask(total_groups, (3,))
+    direction_mask = _grouping_mask(total_groups, (4,))
+    old_product_mask = _grouping_mask(total_groups, (5, 6))
+    new_product_mask = _grouping_mask(total_groups, (7, 8))
 
-        class_bucket = classes.setdefault(
-            (meta["dept"], dept_group, meta["class_name"]),
-            {
-                **_new_bucket(),
-                "dept": meta["dept"],
-                "dept_group": dept_group,
-                "class_name": meta["class_name"],
-            },
-        )
-        _bucket_add(class_bucket, record)
+    leaders = (
+        db.query(Employee)
+        .filter(Employee.role == "组长", Employee.status == "在职")
+        .all()
+    )
+    leader_map = build_team_leader_map(leaders)
 
-        day_key = record.record_date.isoformat() if record.record_date else ""
-        day_bucket = days.setdefault(day_key, {**_new_bucket(), "date": day_key})
-        _bucket_add(day_bucket, record)
+    stats: Dict[str, Any] = {}
+    team_items: List[Dict[str, Any]] = []
+    class_items: List[Dict[str, Any]] = []
+    day_items: List[Dict[str, Any]] = []
+    direction_items: List[Dict[str, Any]] = []
+    old_product_items: List[Dict[str, Any]] = []
+    new_product_items: List[Dict[str, Any]] = []
 
-        direction_key = record.code_contact_direction or "未识别"
-        direction_bucket = directions.setdefault(
-            direction_key, {**_new_bucket(), "direction": direction_key}
-        )
-        _bucket_add(direction_bucket, record)
-
-        old_key = (record.old_product_id or "", record.old_product_name or "")
-        old_bucket = old_products.setdefault(
-            old_key,
-            {
-                **_new_bucket(),
-                "old_product_id": old_key[0],
-                "old_product_name": old_key[1],
-            },
-        )
-        _bucket_add(old_bucket, record)
-
-        new_key = (record.new_product_id or "", record.new_product_name or "")
-        new_bucket = new_products.setdefault(
-            new_key,
-            {
-                **_new_bucket(),
-                "new_product_id": new_key[0],
-                "new_product_name": new_key[1],
-            },
-        )
-        _bucket_add(new_bucket, record)
-
-        _bucket_add(total_bucket, record)
-
-    options = {
-        "teams": sorted(option_teams),
-        "classes": sorted(option_classes),
-        "department_groups": department_groups,
-        "directions": sorted(option_directions),
-        "old_products": sorted(option_old_products),
-        "new_products": sorted(option_new_products),
+    derived_options = {
+        "teams": set(),
+        "classes": set(),
+        "directions": set(),
+        "old_products": set(),
+        "new_products": set(),
     }
 
-    def finalize_items(mapping, extra_fields=()):
-        items = []
-        for bucket in mapping.values():
-            item = _finalize_bucket(bucket)
-            item["people"] = len(bucket["people"])
-            for field in extra_fields:
-                item[field] = bucket.get(field, "")
-            items.append(item)
+    for row in rows:
+        mask = int(row["gmask"])
+        metrics = _report_metrics_from_row(row)
+        people = int(row["people"] or 0)
+        if mask == stats_mask:
+            stats = {
+                **metrics,
+                "people_count": people,
+                "start_date": start.isoformat(),
+                "end_date": end.isoformat(),
+            }
+        elif mask == team_mask:
+            team = row["team"] or UNASSIGNED_TEAM
+            dept = row["dept"] or ""
+            team_items.append(
+                {
+                    **metrics,
+                    "people": people,
+                    "dept": dept,
+                    "dept_group": _resolve_department_group(dept, entries),
+                    "team": team,
+                    "leader": leader_map.get((dept, team), ""),
+                }
+            )
+            if team != UNASSIGNED_TEAM:
+                derived_options["teams"].add(team)
+        elif mask == class_mask:
+            class_name = row["class_name"] or UNASSIGNED_TEAM
+            dept = row["dept"] or ""
+            class_items.append(
+                {
+                    **metrics,
+                    "people": people,
+                    "dept": dept,
+                    "dept_group": _resolve_department_group(dept, entries),
+                    "class_name": class_name,
+                }
+            )
+            if class_name != UNASSIGNED_TEAM:
+                derived_options["classes"].add(class_name)
+        elif mask == day_mask:
+            day_items.append(
+                {
+                    **metrics,
+                    "people": people,
+                    "date": row["record_date"].isoformat() if row["record_date"] else "",
+                }
+            )
+        elif mask == direction_mask:
+            direction = row["direction"] or "未识别"
+            direction_items.append({**metrics, "people": people, "direction": direction})
+            if direction != "未识别":
+                derived_options["directions"].add(direction)
+        elif mask == old_product_mask:
+            old_id = row["old_product_id"] or ""
+            old_name = row["old_product_name"] or ""
+            old_product_items.append(
+                {
+                    **metrics,
+                    "people": people,
+                    "old_product_id": old_id,
+                    "old_product_name": old_name,
+                }
+            )
+            if old_name:
+                derived_options["old_products"].add(old_name)
+        elif mask == new_product_mask:
+            new_id = row["new_product_id"] or ""
+            new_name = row["new_product_name"] or ""
+            new_product_items.append(
+                {
+                    **metrics,
+                    "people": people,
+                    "new_product_id": new_id,
+                    "new_product_name": new_name,
+                }
+            )
+            if new_name:
+                derived_options["new_products"].add(new_name)
+
+    def sort_metric_items(items: List[Dict[str, Any]], label_key: str):
         items.sort(
             key=lambda item: (
                 item["contact_count"],
                 item["migration_count"],
-                item.get("team") or item.get("name") or item.get("direction") or "",
+                item.get(label_key) or "",
             ),
             reverse=True,
         )
-        return items
 
-    employee_items = finalize_items(
-        employees, ("user_code", "name", "team", "dept", "dept_group", "class_name")
-    )
-    team_items = finalize_items(teams, ("dept", "dept_group", "team", "leader"))
-    class_items = finalize_items(classes, ("dept", "dept_group", "class_name"))
-    day_items = finalize_items(days, ("date",))
+    sort_metric_items(team_items, "team")
+    sort_metric_items(class_items, "class_name")
     day_items.sort(key=lambda item: item.get("date") or "")
-    direction_items = finalize_items(directions, ("direction",))
-    order = {name: index for index, name in enumerate(DIRECTIONS + ["未识别"])}
-    direction_items.sort(key=lambda item: order.get(item.get("direction"), 99))
-    old_product_items = finalize_items(
-        old_products, ("old_product_id", "old_product_name")
-    )
-    new_product_items = finalize_items(
-        new_products, ("new_product_id", "new_product_name")
-    )
+    direction_order = {name: index for index, name in enumerate(DIRECTIONS + ["未识别"])}
+    direction_items.sort(key=lambda item: direction_order.get(item.get("direction"), 99))
+    sort_metric_items(old_product_items, "old_product_name")
+    sort_metric_items(new_product_items, "new_product_name")
 
-    stats = _finalize_bucket(total_bucket)
-    stats.update(
-        {
-            "people_count": len(total_bucket["people"]),
+    has_employee_filters = any(
+        filters.get(key) for key in ("dept", "department_group", "team", "class_name", "name")
+    )
+    if has_employee_filters:
+        option_conditions, option_params, opt_dept, opt_team, opt_class = _report_conditions(
+            filters,
+            current_user,
+            "old_package_migration_report",
+            entries,
+            start,
+            end,
+            include_employee_filters=False,
+        )
+        derived_options = _collect_options_from_query(
+            db, option_conditions, option_params, opt_dept, opt_team, opt_class
+        )
+
+    options = {
+        "teams": sorted(derived_options["teams"]),
+        "classes": sorted(derived_options["classes"]),
+        "department_groups": sorted({name for _path, name, _group_id in entries}),
+        "directions": sorted(derived_options["directions"]),
+        "old_products": sorted(derived_options["old_products"]),
+        "new_products": sorted(derived_options["new_products"]),
+    }
+    if not stats:
+        stats = {
+            "contact_count": 0,
+            "hit_old_product_count": 0,
+            "migration_count": 0,
+            "call_in_count": 0,
+            "call_out_count": 0,
+            "hit_old_product_rate": None,
+            "migration_rate": None,
+            "people_count": 0,
             "start_date": start.isoformat(),
             "end_date": end.isoformat(),
         }
-    )
     return {
         "stats": stats,
-        "employees": employee_items,
         "teams": team_items,
         "classes": class_items,
         "days": day_items,
@@ -1126,12 +1333,8 @@ def _rate_text(value: Optional[float]) -> str:
 def _metric_row(item: Dict[str, Any]) -> List[Any]:
     return [
         item["contact_count"],
-        item["hit_user_info_count"],
-        _rate_text(item["hit_user_info_rate"]),
         item["hit_old_product_count"],
         _rate_text(item["hit_old_product_rate"]),
-        item["hit_xs_count"],
-        _rate_text(item["hit_xs_rate"]),
         item["migration_count"],
         _rate_text(item["migration_rate"]),
         item["call_in_count"],
@@ -1193,14 +1396,19 @@ def export_old_package_migration_report_details(
     )
 
 
+REPORT_DIMENSIONS = (
+    "team",
+    "class",
+    "day",
+    "direction",
+    "old_product",
+    "new_product",
+)
+
 METRIC_HEADERS = [
     "接触量",
-    "用户标签表命中量",
-    "用户标签表命中率",
     "旧产品命中量",
     "旧产品命中率",
-    "直办命中量",
-    "直办命中率",
     "迁转量",
     "迁转率",
     "呼入量",
@@ -1213,7 +1421,7 @@ def export_old_package_migration_report(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     year_month: Optional[str] = None,
-    dimension: str = Query("employee"),
+    dimension: str = Query("team"),
     dept: Optional[str] = None,
     department_group: Optional[str] = None,
     team: Optional[str] = None,
@@ -1234,6 +1442,8 @@ def export_old_package_migration_report(
     current_user: dict = Depends(get_current_user),
 ):
     require_permission(current_user, "old_package_migration_report.export")
+    if dimension not in REPORT_DIMENSIONS:
+        raise HTTPException(status_code=400, detail="不支持的导出维度")
     start, end = _resolve_range(year_month, start_date, end_date)
     filters = {key: value for key, value in locals().items() if key in REPORT_FILTER_KEYS}
     if filters.get("emp_no") and not filters.get("user_code"):
@@ -1284,21 +1494,6 @@ def export_old_package_migration_report(
                 [item["new_product_id"], item["new_product_name"], item["people"]]
                 + _metric_row(item)
             )
-    else:
-        writer.writerow(["客服工号", "姓名", "班组", "部门", "部门组", "班级"] + METRIC_HEADERS)
-        for item in data["employees"]:
-            writer.writerow(
-                [
-                    item["user_code"],
-                    item["name"],
-                    item["team"],
-                    item["dept"],
-                    item["dept_group"],
-                    item["class_name"],
-                ]
-                + _metric_row(item)
-            )
-
     filename = f"旧套餐迁转报表_{start.isoformat()}_{end.isoformat()}_{dimension}.csv"
     encoded = quote(filename)
     log_operation(

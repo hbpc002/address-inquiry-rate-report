@@ -77,16 +77,8 @@
           <el-statistic title="接触量" :value="stats.contact_count" />
         </div>
         <div class="stat-item">
-          <el-statistic title="用户标签表命中量" :value="stats.hit_user_info_count" />
-          <div class="stat-rate">命中率 {{ formatRate(stats.hit_user_info_rate) }}</div>
-        </div>
-        <div class="stat-item">
           <el-statistic title="旧产品命中量" :value="stats.hit_old_product_count" />
           <div class="stat-rate">命中率 {{ formatRate(stats.hit_old_product_rate) }}</div>
-        </div>
-        <div class="stat-item">
-          <el-statistic title="直办命中量" :value="stats.hit_xs_count" />
-          <div class="stat-rate">命中率 {{ formatRate(stats.hit_xs_rate) }}</div>
         </div>
         <div class="stat-item">
           <el-statistic title="涉及员工" :value="stats.people_count" />
@@ -116,7 +108,6 @@
       </el-row>
 
       <el-tabs v-model="activeTab" @tab-change="handleTabChange">
-        <el-tab-pane label="员工" name="employee" />
         <el-tab-pane label="班组" name="team" />
         <el-tab-pane label="班级" name="class" />
         <el-tab-pane label="按日" name="day" />
@@ -135,15 +126,7 @@
         :summary-method="summaryMethod"
         @sort-change="handleSortChange"
       >
-          <template v-if="activeTab === 'employee'">
-            <el-table-column prop="user_code" label="客服工号" width="120" />
-            <el-table-column prop="name" label="姓名" width="90" />
-            <el-table-column prop="team" label="班组" width="140" show-overflow-tooltip />
-            <el-table-column prop="dept" label="部门" min-width="150" show-overflow-tooltip />
-            <el-table-column prop="dept_group" label="部门组" width="120" show-overflow-tooltip />
-            <el-table-column prop="class_name" label="班级" width="100" />
-          </template>
-          <template v-else-if="activeTab === 'team'">
+          <template v-if="activeTab === 'team'">
             <el-table-column prop="dept_group" label="部门组" width="120" />
             <el-table-column prop="dept" label="部门" min-width="150" show-overflow-tooltip />
             <el-table-column prop="team" label="班组" min-width="130" />
@@ -193,17 +176,9 @@
             <template #default="{ row }">{{ formatRate(row.migration_rate) }}</template>
           </el-table-column>
           <el-table-column prop="contact_count" label="接触量" width="90" sortable="custom" />
-          <el-table-column prop="hit_user_info_count" label="用户标签表命中" width="120" sortable="custom" />
-          <el-table-column prop="hit_user_info_rate" label="用户标签表命中率" width="140">
-            <template #default="{ row }">{{ formatRate(row.hit_user_info_rate) }}</template>
-          </el-table-column>
           <el-table-column prop="hit_old_product_count" label="旧产品命中" width="105" sortable="custom" />
           <el-table-column prop="hit_old_product_rate" label="旧产品命中率" width="120">
             <template #default="{ row }">{{ formatRate(row.hit_old_product_rate) }}</template>
-          </el-table-column>
-          <el-table-column prop="hit_xs_count" label="直办命中" width="95" sortable="custom" />
-          <el-table-column prop="hit_xs_rate" label="直办命中率" width="110">
-            <template #default="{ row }">{{ formatRate(row.hit_xs_rate) }}</template>
           </el-table-column>
           <el-table-column prop="call_in_count" label="呼入量" width="90" />
           <el-table-column prop="call_out_count" label="呼出量" width="90" />
@@ -252,13 +227,9 @@ const searchForm = reactive({
 })
 const stats = reactive({
   contact_count: 0,
-  hit_user_info_count: 0,
   hit_old_product_count: 0,
-  hit_xs_count: 0,
   migration_count: 0,
-  hit_user_info_rate: null,
   hit_old_product_rate: null,
-  hit_xs_rate: null,
   migration_rate: null,
   call_in_count: 0,
   call_out_count: 0,
@@ -274,7 +245,6 @@ const options = reactive({
 })
 const emptyResult = () => ({
   stats: {},
-  employees: [],
   teams: [],
   classes: [],
   days: [],
@@ -284,14 +254,13 @@ const emptyResult = () => ({
   options: {}
 })
 const result = ref(emptyResult())
-const activeTab = ref('employee')
+const activeTab = ref('team')
 const currentPage = ref(1)
 const pageSize = ref(20)
 const sortProp = ref('migration_count')
 const sortOrder = ref('descending')
 
 const dimensionKey = computed(() => ({
-  employee: 'employees',
   team: 'teams',
   class: 'classes',
   day: 'days',
@@ -575,7 +544,7 @@ function resetFilters() {
     name: '',
     emp_no: ''
   })
-  activeTab.value = 'employee'
+  activeTab.value = 'team'
   loadData()
 }
 
