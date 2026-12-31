@@ -373,6 +373,23 @@
                 style="width: 220px"
                 :disabled="entryDialog.mode === 'view'"
               />
+              <div v-else-if="field.key === 'contract_end_time'" class="contract-end-editor">
+                <el-date-picker
+                  v-model="entryDialog.contractEndDate"
+                  type="date"
+                  value-format="YYYY-MM-DD"
+                  placeholder="选择合同终止时间"
+                  style="width: 220px"
+                  :disabled="entryDialog.mode === 'view' || entryDialog.contractOpenEnded"
+                  @change="handleContractEndDateChange"
+                />
+                <el-checkbox
+                  v-model="entryDialog.contractOpenEnded"
+                  :disabled="entryDialog.mode === 'view'"
+                  @change="handleContractOpenEndedChange"
+                >无固定期限</el-checkbox>
+                <div v-if="field.hint" class="form-tip contract-end-tip">{{ field.hint }}</div>
+              </div>
               <el-input
                 v-else-if="field.type === 'textarea'"
                 v-model="entryDialog.form[field.key]"
@@ -384,7 +401,6 @@
                 <el-input
                   v-model="entryDialog.form[field.key]"
                   :disabled="entryDialog.mode === 'view'"
-                  :placeholder="field.key === 'contract_end_time' ? '例如 2028.08.06 或 无固定期限' : ''"
                 />
                 <div v-if="field.hint" class="form-tip">{{ field.hint }}</div>
               </div>
@@ -498,7 +514,9 @@ const entryDialog = reactive({
   loading: false,
   saving: false,
   id: null,
-  form: {}
+  form: {},
+  contractEndDate: '',
+  contractOpenEnded: false
 })
 const entryDialogTitle = computed(() => entryDialog.mode === 'add' ? '新增花名册人员' : entryDialog.mode === 'edit' ? '编辑花名册人员' : '查看人员详情')
 
@@ -639,8 +657,27 @@ function openEntry(mode, row = null) {
   entryDialog.id = row?.id || null
   entryDialog.form = row ? { ...(row.data || {}) } : maskEmptyData()
   if (row && !entryDialog.form.contract_end_time) entryDialog.form.contract_end_time = row.contract_end_raw || ''
+  const rawEnd = String(row?.contract_end_raw || entryDialog.form.contract_end_time || '').trim()
+  const openEnded = row?.contract_kind === 'open_ended' || ['无固定期限', '长期', '长期合约', '长期合同', '无固定期'].includes(rawEnd)
+  entryDialog.contractOpenEnded = openEnded
+  entryDialog.contractEndDate = openEnded ? '' : (row?.contract_end_date || '')
+  if (openEnded) entryDialog.form.contract_end_time = '无固定期限'
   entryDialog.group = '基本信息'
   entryDialog.visible = true
+}
+
+function handleContractEndDateChange(value) {
+  if (entryDialog.contractOpenEnded) return
+  entryDialog.form.contract_end_time = value || ''
+}
+
+function handleContractOpenEndedChange(checked) {
+  if (checked) {
+    entryDialog.contractEndDate = ''
+    entryDialog.form.contract_end_time = '无固定期限'
+  } else {
+    entryDialog.form.contract_end_time = entryDialog.contractEndDate || ''
+  }
 }
 
 async function saveEntry() {
@@ -1034,6 +1071,17 @@ onMounted(async () => {
   font-size: 12px;
   color: #909399;
   line-height: 1.5;
+}
+.contract-end-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 620px;
+}
+.contract-end-tip {
+  flex-basis: 100%;
 }
 .rule-tip {
   font-size: 13px;
