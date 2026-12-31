@@ -16,4 +16,10 @@ GIT_TERMINAL_PROMPT=0 git push origin main
 GIT_TRACE=1 timeout 60 GIT_TERMINAL_PROMPT=0 git push origin main
 ```
 
+- 若 HTTPS 推送卡在 `askpass` 或超时，改用 SSH 443 非交互推送，避免触发页面确认：
+
+```bash
+GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=no -p 443' git push ssh://git@ssh.github.com:443/hbpc002/address-inquiry-rate-report.git main
+```
+
 - 推送前检查 `git status --short`，推送后确认提交哈希与远端分支已更新。
