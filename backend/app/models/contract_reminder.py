@@ -1,6 +1,5 @@
 from sqlalchemy import (
     Boolean, Column, Date, DateTime, ForeignKey, Integer, JSON, String, Text,
-    UniqueConstraint,
 )
 from sqlalchemy.sql import func
 from app.models.database import Base
@@ -84,15 +83,12 @@ class ContractReminderRun(Base):
 
 class ContractReminderDelivery(Base):
     __tablename__ = "contract_reminder_deliveries"
-    __table_args__ = (
-        UniqueConstraint("dedupe_key", name="uq_contract_reminder_delivery_dedupe_key"),
-    )
 
     id = Column(Integer, primary_key=True, index=True)
     run_id = Column(Integer, ForeignKey("contract_reminder_runs.id"), nullable=True, index=True)
     entry_id = Column(Integer, nullable=True, index=True)
     subject_key = Column(String(80), nullable=False, index=True)
-    dedupe_key = Column(String(200), nullable=False)
+    dedupe_key = Column(String(200), nullable=False, index=True)
     name = Column(String(100), nullable=False)
     department = Column(String(200), nullable=True)
     position_level = Column(String(200), nullable=True)
@@ -105,5 +101,7 @@ class ContractReminderDelivery(Base):
     error = Column(Text, nullable=True)
     attempts = Column(Integer, nullable=False, default=0)
     sent_at = Column(DateTime, nullable=True)
+    cancelled_at = Column(DateTime, nullable=True)
+    cancelled_by = Column(Integer, nullable=True)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())

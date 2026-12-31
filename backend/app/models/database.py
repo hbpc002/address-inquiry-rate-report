@@ -310,6 +310,22 @@ def _migrate_db():
                 except Exception as e:
                     print(f"Failed to add import_batch to training_records: {e}")
 
+        if 'contract_reminder_deliveries' in tables:
+            delivery_cols = {col['name'] for col in inspector.get_columns('contract_reminder_deliveries')}
+            for col_name in ('cancelled_at', 'cancelled_by'):
+                if col_name not in delivery_cols:
+                    col_def = 'TIMESTAMP' if col_name == 'cancelled_at' else 'INTEGER'
+                    try:
+                        db.execute(text(f"ALTER TABLE contract_reminder_deliveries ADD COLUMN {col_name} {col_def}"))
+                        print(f"Added column {col_name} to contract_reminder_deliveries")
+                    except Exception as e:
+                        print(f"Failed to add column {col_name}: {e}")
+            try:
+                db.execute(text("ALTER TABLE contract_reminder_deliveries DROP CONSTRAINT IF EXISTS uq_contract_reminder_delivery_dedupe_key"))
+                db.execute(text("CREATE INDEX IF NOT EXISTS ix_contract_reminder_deliveries_dedupe_key ON contract_reminder_deliveries (dedupe_key)"))
+            except Exception as e:
+                print(f"Failed to migrate contract reminder delivery dedupe index: {e}")
+
         db.commit()
         _migrate_legacy_user_departments(db)
     except Exception as e:

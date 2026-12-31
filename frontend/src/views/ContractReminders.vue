@@ -56,13 +56,13 @@
             </el-tag>
           </div>
 
-          <el-table :data="entries.items" v-loading="entries.loading" border stripe max-height="calc(100vh - 350px)">
+          <el-table ref="entryTableRef" :data="entries.items" v-loading="entries.loading" border stripe max-height="calc(100vh - 350px)" @sort-change="handleEntrySort">
             <el-table-column prop="seq" label="序号" width="68" />
             <el-table-column prop="name" label="姓名" width="92" fixed />
             <el-table-column prop="city" label="地市" width="90" show-overflow-tooltip />
             <el-table-column prop="department" label="所属部门" width="120" show-overflow-tooltip />
             <el-table-column prop="position_level" label="岗位及岗级" width="140" show-overflow-tooltip />
-            <el-table-column label="合同终止时间" width="150">
+            <el-table-column prop="contract_end_date" label="合同终止时间" width="150" sortable="custom">
               <template #default="{ row }">
                 <span>{{ row.contract_end_raw || '-' }}</span>
                 <el-tag v-if="row.contract_kind === 'open_ended'" size="small" type="success" style="margin-left: 4px">长期</el-tag>
@@ -76,6 +76,26 @@
                 <el-tag v-else-if="row.days_remaining < 0" type="danger">已到期 {{ Math.abs(row.days_remaining) }} 天</el-tag>
                 <el-tag v-else-if="row.days_remaining === 0" type="danger">今天到期</el-tag>
                 <el-tag v-else :type="row.days_remaining <= maxThreshold ? 'warning' : 'info'">剩余 {{ row.days_remaining }} 天</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="提醒标记" width="150">
+              <template #default="{ row }">
+                <template v-if="row.reminder_mark">
+                  <el-tag v-if="row.reminder_mark.status === 'sent'" size="small" type="success">已推送</el-tag>
+                  <el-tag v-else-if="row.reminder_mark.status === 'cancelled'" size="small" type="info">已取消标记</el-tag>
+                  <el-tag v-else-if="row.reminder_mark.status === 'pending'" size="small" type="warning">待发送</el-tag>
+                  <el-tag v-else-if="row.reminder_mark.status === 'failed'" size="small" type="danger">推送失败</el-tag>
+                  <el-tag v-else size="small" type="info">未推送</el-tag>
+                  <div v-if="row.reminder_mark.sent_at" class="mark-time">{{ row.reminder_mark.sent_at }}</div>
+                  <el-button
+                    v-if="canMaintain && row.reminder_mark.status === 'sent'"
+                    link
+                    type="warning"
+                    size="small"
+                    @click="handleCancelMark(row)"
+                  >取消标记</el-button>
+                </template>
+                <span v-else>-</span>
               </template>
             </el-table-column>
             <el-table-column prop="phone" label="联系电话" width="125" />
@@ -246,6 +266,7 @@
                     <el-option label="成功" value="sent" />
                     <el-option label="失败" value="failed" />
                     <el-option label="待发送" value="pending" />
+                    <el-option label="已取消标记" value="cancelled" />
                   </el-select>
                 </el-form-item>
                 <el-form-item label="提醒日期">
@@ -262,6 +283,9 @@
                 <el-table-column label="提醒日期" width="105">
                   <template #default="{ row }">{{ row.reminder_date }}</template>
                 </el-table-column>
+                <el-table-column label="推送时间" width="165">
+                  <template #default="{ row }">{{ row.sent_at_display || '-' }}</template>
+                </el-table-column>
                 <el-table-column prop="name" label="姓名" width="90" />
                 <el-table-column prop="department" label="部门" width="110" show-overflow-tooltip />
                 <el-table-column prop="position_level" label="岗位及岗级" width="130" show-overflow-tooltip />
@@ -273,11 +297,12 @@
                     {{ row.trigger_type === 'expired' ? '到期后每日提醒' : `提前${row.threshold_days}天` }}
                   </template>
                 </el-table-column>
-                <el-table-column label="结果" width="85">
+                <el-table-column label="结果" width="125">
                   <template #default="{ row }">
-                    <el-tag :type="row.status === 'sent' ? 'success' : row.status === 'failed' ? 'danger' : 'warning'">
-                      {{ row.status === 'sent' ? '成功' : row.status === 'failed' ? '失败' : '待发送' }}
+                    <el-tag :type="row.mark_status === 'sent' ? 'success' : row.mark_status === 'failed' ? 'danger' : row.mark_status === 'cancelled' ? 'info' : 'warning'">
+                      {{ row.mark_status === 'sent' ? '成功' : row.mark_status === 'failed' ? '失败' : row.mark_status === 'cancelled' ? '已取消标记' : '待发送' }}
                     </el-tag>
+                    <div v-if="row.cancelled_at_display" class="mark-time">取消于 {{ row.cancelled_at_display }}</div>
                   </template>
                 </el-table-column>
                 <el-table-column prop="attempts" label="尝试次数" width="85" />
@@ -460,6 +485,8 @@ const options = reactive({ cities: [], departments: [], positions: [] })
 
 const filters = reactive({ search: '', city: '', department: '', position: '', status: '' })
 const entries = reactive({ items: [], total: 0, page: 1, limit: 20, loading: false })
+const entryTableRef = ref(null)
+const entrySort = reactive({ prop: '', order: '' })
 
 const fieldsByGroup = (group) => (meta.value.fields || []).filter(field => field.group === group)
 const fieldGroups = computed(() => meta.value.groups || [])
@@ -541,8 +568,17 @@ function currentFilters() {
     city: filters.city || undefined,
     department: filters.department || undefined,
     position: filters.position || undefined,
-    status: filters.status || undefined
+    status: filters.status || undefined,
+    sort_by: entrySort.prop || undefined,
+    sort_order: entrySort.order || undefined
   }
+}
+
+function handleEntrySort({ prop, order }) {
+  entrySort.prop = prop === 'contract_end_date' ? 'contract_end_time' : ''
+  entrySort.order = order === 'descending' ? 'desc' : order === 'ascending' ? 'asc' : ''
+  entries.page = 1
+  loadEntries()
 }
 
 async function loadMeta() {
@@ -579,6 +615,9 @@ function handleSearch() {
 
 function resetFilters() {
   Object.assign(filters, { search: '', city: '', department: '', position: '', status: '' })
+  entrySort.prop = ''
+  entrySort.order = ''
+  entryTableRef.value?.clearSort()
   handleSearch()
 }
 
@@ -640,6 +679,25 @@ async function handleDelete(row) {
     await loadEntries()
   } catch (e) {
     ElMessage.error(e.response?.data?.detail || '删除失败')
+  }
+}
+
+async function handleCancelMark(row) {
+  try {
+    await ElMessageBox.confirm(
+      `确定取消“${row.name}”当前的已推送标记吗？取消后，下次检查或定时执行时会再次推送一次。`,
+      '取消推送标记',
+      { type: 'warning', confirmButtonText: '取消标记', cancelButtonText: '暂不' }
+    )
+  } catch {
+    return
+  }
+  try {
+    const res = await api.post(`/contract-reminders/entries/${row.id}/reminder-mark/cancel`)
+    ElMessage.success(res.data?.message || '已取消推送标记')
+    await loadEntries()
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '取消标记失败')
   }
 }
 
@@ -915,7 +973,8 @@ function operationLabel(type) {
     delete_contract_roster: '删除人员',
     update_contract_reminder_settings: '修改提醒设置',
     test_contract_reminder_webhook: '测试Webhook',
-    run_contract_reminder_now: '立即检查推送'
+    run_contract_reminder_now: '立即检查推送',
+    cancel_contract_reminder_mark: '取消推送标记'
   }
   return labels[type] || type
 }
@@ -964,6 +1023,12 @@ onMounted(async () => {
 }
 .summary-bar {
   margin-bottom: 12px;
+}
+.mark-time {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #909399;
+  line-height: 1.4;
 }
 .form-tip {
   font-size: 12px;

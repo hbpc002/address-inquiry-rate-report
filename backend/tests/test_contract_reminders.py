@@ -163,6 +163,37 @@ def test_worker_runs_once_per_day_when_enabled():
         db.close()
 
 
+def test_worker_reruns_when_daily_send_time_changes():
+    db = SessionLocal()
+    try:
+        setting = service.get_settings_row(db)
+        setting.enabled = True
+        setting.send_time = "10:30"
+        db.add(ContractReminderRun(
+            trigger="schedule", run_date=date(2026, 3, 1), status="success",
+            started_at=datetime(2026, 3, 1, 2, 30),
+        ))
+        db.commit()
+
+        after_old_run = datetime(2026, 3, 1, 10, 31, tzinfo=ZoneInfo("Asia/Shanghai"))
+        assert service.worker_should_run(db, now=after_old_run)[0] is False
+
+        setting.send_time = "10:32"
+        db.commit()
+        assert service.worker_should_run(db, now=after_old_run)[0] is False
+        at_new_time = datetime(2026, 3, 1, 10, 32, tzinfo=ZoneInfo("Asia/Shanghai"))
+        assert service.worker_should_run(db, now=at_new_time)[0] is True
+
+        db.add(ContractReminderRun(
+            trigger="schedule", run_date=date(2026, 3, 1), status="success",
+            started_at=datetime(2026, 3, 1, 2, 32),
+        ))
+        db.commit()
+        assert service.worker_should_run(db, now=at_new_time)[0] is False
+    finally:
+        db.close()
+
+
 def test_template_import_and_export_roundtrip():
     today = date.today()
     content = _make_upload([
@@ -289,6 +320,149 @@ def test_run_reminders_dedupes_same_day_and_repeats_after_expiry(monkeypatch):
         assert result4["sent"] == 0
     finally:
         db.close()
+
+
+def test_cancel_mark_keeps_history_and_resends_once(monkeypatch):
+    db = SessionLocal()
+    captured = []
+    today = service.get_today()
+    try:
+        setting = service.get_settings_row(db)
+        setting.enabled = True
+        setting.advance_days = [30]
+        setting.content_template = DEFAULT_CONTENT
+        set_webhook(setting, TEST_WEBHOOK)
+        db.commit()
+
+        entry = _add_entry(
+            db, name="取消标记员工", department="客服部", position_level="客服代表",
+            contract_end_time=(today + timedelta(days=30)).strftime("%Y-%m-%d"),
+            id_card="450100199001010077",
+        )
+        db.commit()
+        entry_id = entry.id
+
+        # 尚未推送时不能取消标记。
+        resp = client.post(f"/api/contract-reminders/entries/{entry_id}/reminder-mark/cancel")
+        assert resp.status_code == 400
+
+        def fake_send(url, content, message_type="text"):
+            captured.append(content)
+            return {"errcode": 0}
+
+        monkeypatch.setattr(service, "send_wecom_message", fake_send)
+        now = datetime.combine(today, service.time(9, 0), tzinfo=ZoneInfo("Asia/Shanghai"))
+        result = service.run_due_reminders(db, trigger="manual", now=now, force=True)
+        assert result["sent"] == 1
+
+        resp = client.get("/api/contract-reminders/entries")
+        assert resp.status_code == 200
+        item = next(row for row in resp.json()["items"] if row["id"] == entry_id)
+        assert item["reminder_mark"]["status"] == "sent"
+        assert item["reminder_mark"]["sent"] is True
+        assert item["reminder_mark"]["sent_at"] is not None
+
+        resp = client.post(f"/api/contract-reminders/entries/{entry_id}/reminder-mark/cancel")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["trigger_type"] == "threshold"
+        assert resp.json()["threshold_days"] == 30
+
+        resp = client.get("/api/contract-reminders/entries")
+        item = next(row for row in resp.json()["items"] if row["id"] == entry_id)
+        assert item["reminder_mark"]["status"] == "cancelled"
+        assert item["reminder_mark"]["sent"] is False
+        assert item["reminder_mark"]["cancelled_at"] is not None
+
+        # 取消后下一次执行会新建一条投递记录，历史记录仍保留并处于已取消状态。
+        result = service.run_due_reminders(db, trigger="manual", now=now, force=True)
+        assert result["sent"] == 1
+        deliveries = db.query(ContractReminderDelivery).order_by(ContractReminderDelivery.id.asc()).all()
+        assert len(deliveries) == 2
+        assert deliveries[0].status == "sent" and deliveries[0].cancelled_at is not None
+        assert deliveries[1].status == "sent" and deliveries[1].cancelled_at is None
+        assert len(captured) == 2
+
+        result = service.run_due_reminders(db, trigger="manual", now=now, force=True)
+        assert result["sent"] == 0
+        assert result["skipped"] == 1
+
+        resp = client.get("/api/contract-reminders/deliveries")
+        assert resp.status_code == 200
+        assert resp.json()["total"] == 2
+        assert resp.json()["items"][0]["sent_at_display"] is not None
+        resp = client.get("/api/contract-reminders/deliveries", params={"status": "cancelled"})
+        assert resp.status_code == 200
+        assert resp.json()["total"] == 1
+        assert resp.json()["items"][0]["mark_status"] == "cancelled"
+        assert resp.json()["items"][0]["cancelled_at_display"] is not None
+
+        resp = client.get("/api/contract-reminders/audit-logs")
+        assert any(row["operation_type"] == "cancel_contract_reminder_mark" for row in resp.json()["items"])
+    finally:
+        db.close()
+
+
+def test_failed_delivery_is_reused_for_retry(monkeypatch):
+    db = SessionLocal()
+    today = service.get_today()
+    try:
+        setting = service.get_settings_row(db)
+        setting.enabled = True
+        setting.advance_days = [10]
+        set_webhook(setting, TEST_WEBHOOK)
+        _add_entry(
+            db, name="重试员工", contract_end_time=(today + timedelta(days=10)).strftime("%Y-%m-%d"),
+            id_card="450100199001010088",
+        )
+        db.commit()
+        now = datetime.combine(today, service.time(9, 0), tzinfo=ZoneInfo("Asia/Shanghai"))
+
+        def fail_send(url, content, message_type="text"):
+            raise RuntimeError("temporary failure")
+
+        monkeypatch.setattr(service, "send_wecom_message", fail_send)
+        result = service.run_due_reminders(db, trigger="manual", now=now, force=True)
+        assert result["failed"] == 1
+        deliveries = db.query(ContractReminderDelivery).all()
+        assert len(deliveries) == 1
+        assert deliveries[0].status == "failed"
+
+        def ok_send(url, content, message_type="text"):
+            return {"errcode": 0}
+
+        monkeypatch.setattr(service, "send_wecom_message", ok_send)
+        result = service.run_due_reminders(db, trigger="manual", now=now, force=True)
+        assert result["sent"] == 1
+        db.refresh(deliveries[0])
+        assert db.query(ContractReminderDelivery).count() == 1
+        assert deliveries[0].status == "sent"
+        assert deliveries[0].attempts == 2
+    finally:
+        db.close()
+
+
+def test_entries_can_sort_by_contract_end_time_nulls_last():
+    today = service.get_today()
+    db = SessionLocal()
+    try:
+        _add_entry(db, name="较早到期", contract_end_time=(today + timedelta(days=10)).strftime("%Y-%m-%d"))
+        _add_entry(db, name="较晚到期", contract_end_time=(today + timedelta(days=40)).strftime("%Y-%m-%d"))
+        _add_entry(db, name="长期", contract_end_time="无固定期限")
+        db.commit()
+    finally:
+        db.close()
+
+    resp = client.get("/api/contract-reminders/entries", params={
+        "sort_by": "contract_end_time", "sort_order": "asc",
+    })
+    assert resp.status_code == 200
+    assert [row["name"] for row in resp.json()["items"]] == ["较早到期", "较晚到期", "长期"]
+
+    resp = client.get("/api/contract-reminders/entries", params={
+        "sort_by": "contract_end_time", "sort_order": "desc",
+    })
+    assert resp.status_code == 200
+    assert [row["name"] for row in resp.json()["items"]] == ["较晚到期", "较早到期", "长期"]
 
 
 def test_import_api_export_and_settings(monkeypatch):

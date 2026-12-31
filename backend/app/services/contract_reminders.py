@@ -8,7 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -202,6 +202,32 @@ def build_dedupe_key(subject_key: str, contract_end_date: date, suffix: str) -> 
     return f"{subject_key}|{contract_end_date.isoformat()}|{suffix}"
 
 
+def latest_delivery_for_key(db, dedupe_key: str) -> ContractReminderDelivery | None:
+    return db.query(ContractReminderDelivery).filter(
+        ContractReminderDelivery.dedupe_key == dedupe_key
+    ).order_by(ContractReminderDelivery.id.desc()).first()
+
+
+def latest_deliveries_by_keys(db, keys: list[str]) -> dict[str, ContractReminderDelivery]:
+    if not keys:
+        return {}
+    rows = db.query(ContractReminderDelivery).filter(
+        ContractReminderDelivery.dedupe_key.in_(keys)
+    ).order_by(ContractReminderDelivery.id.desc()).all()
+    result: dict[str, ContractReminderDelivery] = {}
+    for row in rows:
+        result.setdefault(row.dedupe_key, row)
+    return result
+
+
+def format_local_datetime(value: datetime | None, tz_name: str = "Asia/Shanghai") -> str | None:
+    if not value:
+        return None
+    tz = ZoneInfo(tz_name or "Asia/Shanghai")
+    local_value = value.replace(tzinfo=timezone.utc).astimezone(tz)
+    return local_value.strftime("%Y-%m-%d %H:%M:%S")
+
+
 def _sanitize_value(value: Any) -> str:
     return re.sub(r"[\r\n]+", " ", str(value if value is not None else "")).strip()
 
@@ -367,6 +393,34 @@ def reminder_run_lock(db):
             lock_conn.close()
 
 
+def cancel_reminder_mark(db, entry: ContractRosterEntry, today: date, user_id: int | None) -> dict[str, Any]:
+    setting = get_settings_row(db)
+    thresholds = list(setting.advance_days or DEFAULT_ADVANCE_DAYS)
+    selected = select_trigger(entry.contract_end_date, thresholds, today)
+    if not selected:
+        raise ValueError("当前合同不在提醒范围内，无需取消标记")
+    dedupe_key = build_dedupe_key(entry.subject_key, entry.contract_end_date, selected["dedupe_suffix"])
+    with reminder_run_lock(db) as acquired:
+        if not acquired:
+            raise RuntimeError("提醒任务正在执行，请稍后重试")
+        delivery = db.query(ContractReminderDelivery).filter(
+            ContractReminderDelivery.dedupe_key == dedupe_key,
+            ContractReminderDelivery.status == "sent",
+            ContractReminderDelivery.cancelled_at.is_(None),
+        ).order_by(ContractReminderDelivery.id.desc()).first()
+        if not delivery:
+            raise ValueError("当前档位没有可取消的已推送标记")
+        delivery.cancelled_at = datetime.utcnow()
+        delivery.cancelled_by = user_id
+        db.commit()
+        return {
+            "delivery_id": delivery.id,
+            "trigger_type": selected["trigger_type"],
+            "threshold_days": selected["threshold_days"],
+            "contract_end_date": entry.contract_end_date.isoformat(),
+        }
+
+
 def _finish_setting(setting: ContractReminderSetting, run: ContractReminderRun) -> None:
     setting.last_run_at = datetime.utcnow()
     setting.last_run_status = run.status
@@ -397,6 +451,7 @@ def run_due_reminders(
         run = ContractReminderRun(
             trigger=trigger,
             run_date=today,
+            started_at=datetime.utcnow(),
             status="running",
             total=0,
             sent=0,
@@ -423,13 +478,11 @@ def run_due_reminders(
             if not selected:
                 continue
             dedupe_key = build_dedupe_key(entry.subject_key, entry.contract_end_date, selected["dedupe_suffix"])
-            existing = db.query(ContractReminderDelivery).filter(
-                ContractReminderDelivery.dedupe_key == dedupe_key
-            ).first()
-            if existing and existing.status == "sent":
+            latest = latest_delivery_for_key(db, dedupe_key)
+            if latest and latest.status == "sent" and latest.cancelled_at is None:
                 skipped += 1
                 continue
-            candidates.append((entry, selected, dedupe_key))
+            candidates.append((entry, selected, dedupe_key, latest))
 
         run.total = len(candidates)
         run.skipped = skipped
@@ -459,10 +512,8 @@ def run_due_reminders(
             }
 
         delivery_pairs = []
-        for entry, selected, dedupe_key in candidates:
-            delivery = db.query(ContractReminderDelivery).filter(
-                ContractReminderDelivery.dedupe_key == dedupe_key
-            ).first()
+        for entry, selected, dedupe_key, latest in candidates:
+            delivery = latest if latest and latest.status in {"pending", "failed"} else None
             content = render_entry_content(setting, entry, today)
             if delivery:
                 delivery.run_id = run.id
@@ -477,6 +528,8 @@ def run_due_reminders(
                 delivery.status = "pending"
                 delivery.content = content
                 delivery.error = None
+                delivery.cancelled_at = None
+                delivery.cancelled_by = None
             else:
                 delivery = ContractReminderDelivery(
                     run_id=run.id,
@@ -585,12 +638,14 @@ def worker_should_run(db, now: datetime | None = None) -> tuple[bool, ContractRe
         hour, minute = [int(part) for part in (setting.send_time or "09:00").split(":")]
     except Exception:
         hour, minute = 9, 0
-    if local_now.time() < time(hour, minute):
+    scheduled_local = local_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if local_now < scheduled_local:
         return False, setting, local_now
-    run_exists = db.query(ContractReminderRun).filter(
+    scheduled_utc = scheduled_local.astimezone(timezone.utc).replace(tzinfo=None)
+    latest_run = db.query(ContractReminderRun).filter(
         ContractReminderRun.trigger == "schedule",
         ContractReminderRun.run_date == local_now.date(),
-    ).first()
-    if run_exists:
+    ).order_by(ContractReminderRun.started_at.desc(), ContractReminderRun.id.desc()).first()
+    if latest_run and latest_run.started_at and latest_run.started_at >= scheduled_utc:
         return False, setting, local_now
     return True, setting, local_now

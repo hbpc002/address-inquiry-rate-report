@@ -28,9 +28,12 @@ from app.services.contract_reminders import (
     DEFAULT_TITLE,
     ALLOWED_VARIABLES,
     build_dedupe_key,
+    cancel_reminder_mark,
+    format_local_datetime,
     get_local_now,
     get_settings_row,
     get_today,
+    latest_deliveries_by_keys,
     normalize_advance_days,
     run_due_reminders,
     select_trigger,
@@ -83,7 +86,53 @@ def _today(db: Session) -> date:
     return get_today(tz_name=setting.timezone or "Asia/Shanghai")
 
 
-def _entry_response(entry: ContractRosterEntry, today: date, thresholds: list[int]) -> dict[str, Any]:
+def _entry_selected_trigger(entry: ContractRosterEntry, thresholds: list[int], today: date):
+    selected = select_trigger(entry.contract_end_date, thresholds, today)
+    if not selected or not entry.contract_end_date:
+        return None, None
+    key = build_dedupe_key(entry.subject_key, entry.contract_end_date, selected["dedupe_suffix"])
+    return key, selected
+
+
+def _entry_reminder_mark(entry: ContractRosterEntry, selected, delivery, tz_name: str) -> Optional[dict[str, Any]]:
+    if not selected or not entry.contract_end_date:
+        return None
+    mark = {
+        "applicable": True,
+        "trigger_type": selected["trigger_type"],
+        "threshold_days": selected["threshold_days"],
+        "contract_end_date": entry.contract_end_date.isoformat(),
+        "status": "not_sent",
+        "sent": False,
+        "delivery_id": None,
+        "delivery_status": None,
+        "sent_at": None,
+        "cancelled_at": None,
+    }
+    if not delivery:
+        return mark
+    mark["delivery_id"] = delivery.id
+    mark["delivery_status"] = delivery.status
+    mark["sent_at"] = format_local_datetime(delivery.sent_at, tz_name)
+    mark["cancelled_at"] = format_local_datetime(delivery.cancelled_at, tz_name)
+    if delivery.status == "sent" and delivery.cancelled_at is None:
+        mark["status"] = "sent"
+        mark["sent"] = True
+    elif delivery.status == "sent" and delivery.cancelled_at is not None:
+        mark["status"] = "cancelled"
+    elif delivery.status in {"pending", "failed"}:
+        mark["status"] = delivery.status
+    return mark
+
+
+def _entry_response(
+    entry: ContractRosterEntry,
+    today: date,
+    thresholds: list[int],
+    tz_name: str = "Asia/Shanghai",
+    selected=None,
+    delivery=None,
+) -> dict[str, Any]:
     days = None
     status = entry.contract_kind or "blank"
     eligible = False
@@ -119,6 +168,7 @@ def _entry_response(entry: ContractRosterEntry, today: date, thresholds: list[in
         "days_remaining": days,
         "expiry_status": status,
         "reminder_eligible": eligible or status == "expired",
+        "reminder_mark": _entry_reminder_mark(entry, selected, delivery, tz_name),
         "data": entry.data or {},
         "created_at": entry.created_at.isoformat() if entry.created_at else None,
         "updated_at": entry.updated_at.isoformat() if entry.updated_at else None,
@@ -163,6 +213,16 @@ def _apply_filters(query, *, search=None, city=None, department=None, position=N
                 ContractRosterEntry.contract_end_date <= today + timedelta(days=days),
             )
     return query
+
+
+def _apply_sort(query, sort_by: Optional[str], sort_order: Optional[str]):
+    order = (sort_order or "asc").lower()
+    if sort_by == "contract_end_time":
+        column = ContractRosterEntry.contract_end_date
+        if order == "desc":
+            return query.order_by(column.desc().nullslast(), ContractRosterEntry.id.asc())
+        return query.order_by(column.asc().nullslast(), ContractRosterEntry.id.asc())
+    return query.order_by(ContractRosterEntry.seq.asc().nullslast(), ContractRosterEntry.id.asc())
 
 
 def _prepare_entry_data(raw: dict[str, Any], existing: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -210,21 +270,39 @@ def list_entries(
     department: Optional[str] = None,
     position: Optional[str] = None,
     status: Optional[str] = None,
+    sort_by: Optional[str] = None,
+    sort_order: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
     require_permission(current_user, "contract_reminders.view")
     setting = get_settings_row(db)
     today = _today(db)
+    tz_name = setting.timezone or "Asia/Shanghai"
     thresholds = list(setting.advance_days or DEFAULT_ADVANCE_DAYS)
     query = _apply_filters(
         db.query(ContractRosterEntry), search=search, city=city, department=department,
         position=position, status=status, today=today,
     )
     total = query.count()
-    rows = query.order_by(ContractRosterEntry.seq.asc().nullslast(), ContractRosterEntry.id.asc()).offset((page - 1) * limit).limit(limit).all()
+    rows = _apply_sort(query, sort_by, sort_order).offset((page - 1) * limit).limit(limit).all()
+    contexts = {}
+    keys = []
+    for row in rows:
+        key, selected = _entry_selected_trigger(row, thresholds, today)
+        contexts[row.id] = (key, selected)
+        if key:
+            keys.append(key)
+    deliveries = latest_deliveries_by_keys(db, keys)
+    items = []
+    for row in rows:
+        key, selected = contexts.get(row.id, (None, None))
+        items.append(_entry_response(
+            row, today, thresholds, tz_name=tz_name,
+            selected=selected, delivery=deliveries.get(key) if key else None,
+        ))
     return {
-        "items": [_entry_response(row, today, thresholds) for row in rows],
+        "items": items,
         "total": total,
         "page": page,
         "limit": limit,
@@ -296,6 +374,33 @@ def update_entry(
         "new_contract_end_time": entry.contract_end_raw,
     })
     return {"id": entry.id}
+
+
+@router.post("/entries/{entry_id}/reminder-mark/cancel")
+def cancel_entry_reminder_mark(
+    entry_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    require_permission(current_user, "contract_reminders.maintain")
+    entry = db.query(ContractRosterEntry).filter(ContractRosterEntry.id == entry_id).first()
+    if not entry:
+        raise HTTPException(status_code=404, detail="花名册记录不存在")
+    today = _today(db)
+    try:
+        result = cancel_reminder_mark(db, entry, today, current_user["id"])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    log_operation(db, current_user["id"], "cancel_contract_reminder_mark", "contract_reminder", entry.id, {
+        "name": entry.name,
+        "delivery_id": result["delivery_id"],
+        "trigger_type": result["trigger_type"],
+        "threshold_days": result["threshold_days"],
+        "contract_end_date": result["contract_end_date"],
+    })
+    return {"message": "已取消推送标记，下次检查或定时执行时会再次推送", **result}
 
 
 @router.delete("/entries/{entry_id}")
@@ -430,6 +535,8 @@ def export_roster(
     department: Optional[str] = None,
     position: Optional[str] = None,
     status: Optional[str] = None,
+    sort_by: Optional[str] = None,
+    sort_order: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
@@ -439,12 +546,16 @@ def export_roster(
         db.query(ContractRosterEntry), search=search, city=city, department=department,
         position=position, status=status, today=today,
     )
-    entries = query.order_by(ContractRosterEntry.seq.asc().nullslast(), ContractRosterEntry.id.asc()).all()
+    entries = _apply_sort(query, sort_by, sort_order).all()
     content = export_roster_workbook(entries)
     filename = f"客服在职花名册_{datetime.now().strftime('%Y%m%d%H%M%S')}.xlsx"
     log_operation(db, current_user["id"], "export_contract_roster", "contract_reminder", None, {
         "count": len(entries),
-        "filters": {"search": search, "city": city, "department": department, "position": position, "status": status},
+        "filters": {
+            "search": search, "city": city, "department": department,
+            "position": position, "status": status,
+            "sort_by": sort_by, "sort_order": sort_order,
+        },
     })
     return Response(
         content=content,
@@ -719,15 +830,28 @@ def list_deliveries(
     current_user: dict = Depends(get_current_user),
 ):
     require_permission(current_user, "contract_reminders.logs")
+    setting = get_settings_row(db)
+    tz_name = setting.timezone or "Asia/Shanghai"
     query = db.query(ContractReminderDelivery)
-    if status:
+    if status == "cancelled":
+        query = query.filter(
+            ContractReminderDelivery.status == "sent",
+            ContractReminderDelivery.cancelled_at.isnot(None),
+        )
+    elif status:
         query = query.filter(ContractReminderDelivery.status == status)
     if search:
         query = query.filter(ContractReminderDelivery.name.ilike(f"%{search.strip()}%"))
     if date_from:
-        query = query.filter(ContractReminderDelivery.reminder_date >= parse_iso_date(date_from))
+        parsed_from = parse_iso_date(date_from)
+        if not parsed_from:
+            raise HTTPException(status_code=400, detail="开始日期格式应为 YYYY-MM-DD")
+        query = query.filter(ContractReminderDelivery.reminder_date >= parsed_from)
     if date_to:
-        query = query.filter(ContractReminderDelivery.reminder_date <= parse_iso_date(date_to))
+        parsed_to = parse_iso_date(date_to)
+        if not parsed_to:
+            raise HTTPException(status_code=400, detail="结束日期格式应为 YYYY-MM-DD")
+        query = query.filter(ContractReminderDelivery.reminder_date <= parsed_to)
     total = query.count()
     rows = query.order_by(ContractReminderDelivery.id.desc()).offset((page - 1) * limit).limit(limit).all()
     return {
@@ -744,9 +868,14 @@ def list_deliveries(
             "threshold_days": row.threshold_days,
             "reminder_date": row.reminder_date.isoformat() if row.reminder_date else None,
             "status": row.status,
+            "mark_status": "cancelled" if row.cancelled_at else row.status,
             "error": row.error,
             "attempts": row.attempts,
             "sent_at": row.sent_at.isoformat() if row.sent_at else None,
+            "sent_at_display": format_local_datetime(row.sent_at, tz_name),
+            "cancelled_at": row.cancelled_at.isoformat() if row.cancelled_at else None,
+            "cancelled_at_display": format_local_datetime(row.cancelled_at, tz_name),
+            "cancelled_by": row.cancelled_by,
             "content": row.content,
         } for row in rows],
     }
