@@ -11,6 +11,7 @@ from typing import Any
 
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
+from openpyxl.utils.datetime import from_excel
 
 TEMPLATE_PATH = Path(__file__).resolve().parents[1] / "templates" / "contract_roster_template.xlsx"
 
@@ -90,6 +91,23 @@ def _stringify(value: Any) -> Any:
     return value
 
 
+def _parse_excel_serial_date(value: Any) -> date | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    # 仅接受 1950-2200 年附近的 Excel 日期序列号，避免把年份等普通数字误判为日期。
+    if value < 18264 or value > 109574:
+        return None
+    try:
+        parsed = from_excel(value)
+    except Exception:
+        return None
+    if isinstance(parsed, datetime):
+        return parsed.date()
+    if isinstance(parsed, date):
+        return parsed
+    return None
+
+
 def normalize_roster_data(raw: dict[str, Any]) -> dict[str, Any]:
     data: dict[str, Any] = {}
     for field in FIELD_CATALOG:
@@ -113,6 +131,10 @@ def normalize_roster_data(raw: dict[str, Any]) -> dict[str, Any]:
 
 def parse_contract_end(value: Any) -> tuple[str, date | None, str]:
     """返回 (kind, normalized_date, raw_display)。kind: open_ended/fixed/invalid/blank。"""
+    serial_date = _parse_excel_serial_date(value)
+    if serial_date:
+        display = serial_date.isoformat()
+        return "fixed", serial_date, display
     raw = _stringify(value)
     display = str(raw).strip() if raw not in (None, "") else ""
     if not display:
@@ -143,6 +165,10 @@ def parse_contract_end(value: Any) -> tuple[str, date | None, str]:
 def parse_iso_date(value: Any) -> date | None:
     if value in (None, ""):
         return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return _parse_excel_serial_date(value)
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):

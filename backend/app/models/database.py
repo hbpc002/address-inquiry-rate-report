@@ -310,6 +310,15 @@ def _migrate_db():
                 except Exception as e:
                     print(f"Failed to add import_batch to training_records: {e}")
 
+        if 'contract_reminder_runs' in tables:
+            run_cols = {col['name'] for col in inspector.get_columns('contract_reminder_runs')}
+            if 'scheduled_time' not in run_cols:
+                try:
+                    db.execute(text("ALTER TABLE contract_reminder_runs ADD COLUMN scheduled_time VARCHAR(5)"))
+                    print("Added column scheduled_time to contract_reminder_runs")
+                except Exception as e:
+                    print(f"Failed to add scheduled_time to contract_reminder_runs: {e}")
+
         if 'contract_reminder_deliveries' in tables:
             delivery_cols = {col['name'] for col in inspector.get_columns('contract_reminder_deliveries')}
             for col_name in ('cancelled_at', 'cancelled_by'):

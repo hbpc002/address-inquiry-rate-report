@@ -652,10 +652,40 @@ function maskEmptyData() {
   return data
 }
 
+function padDatePart(value) {
+  return String(value).padStart(2, '0')
+}
+
+function normalizeDateValue(value) {
+  if (value === null || value === undefined || value === '') return ''
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return `${value.getFullYear()}-${padDatePart(value.getMonth() + 1)}-${padDatePart(value.getDate())}`
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    if (value < 18264 || value > 109574) return ''
+    const dt = new Date(Date.UTC(1899, 11, 30) + Math.round(value * 86400000))
+    return `${dt.getUTCFullYear()}-${padDatePart(dt.getUTCMonth() + 1)}-${padDatePart(dt.getUTCDate())}`
+  }
+  const text = String(value).trim()
+  if (!text) return ''
+  let match = text.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/) || text.match(/^(\d{4})(\d{2})(\d{2})$/)
+  if (!match) return ''
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const dt = new Date(Date.UTC(year, month - 1, day))
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) return ''
+  return `${year}-${padDatePart(month)}-${padDatePart(day)}`
+}
+
 function openEntry(mode, row = null) {
   entryDialog.mode = mode
   entryDialog.id = row?.id || null
-  entryDialog.form = row ? { ...(row.data || {}) } : maskEmptyData()
+  const form = row ? { ...maskEmptyData(), ...(row.data || {}) } : maskEmptyData()
+  for (const field of meta.value.fields || []) {
+    if (field.type === 'date') form[field.key] = normalizeDateValue(form[field.key])
+  }
+  entryDialog.form = form
   if (row && !entryDialog.form.contract_end_time) entryDialog.form.contract_end_time = row.contract_end_raw || ''
   const rawEnd = String(row?.contract_end_raw || entryDialog.form.contract_end_time || '').trim()
   const openEnded = row?.contract_kind === 'open_ended' || ['无固定期限', '长期', '长期合约', '长期合同', '无固定期'].includes(rawEnd)

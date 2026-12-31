@@ -451,6 +451,7 @@ def run_due_reminders(
         run = ContractReminderRun(
             trigger=trigger,
             run_date=today,
+            scheduled_time=(setting.send_time or "09:00") if trigger == "schedule" else None,
             started_at=datetime.utcnow(),
             status="running",
             total=0,
@@ -636,16 +637,17 @@ def worker_should_run(db, now: datetime | None = None) -> tuple[bool, ContractRe
         return False, setting, local_now
     try:
         hour, minute = [int(part) for part in (setting.send_time or "09:00").split(":")]
+        send_time = f"{hour:02d}:{minute:02d}"
     except Exception:
         hour, minute = 9, 0
+        send_time = "09:00"
     scheduled_local = local_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if local_now < scheduled_local:
         return False, setting, local_now
-    scheduled_utc = scheduled_local.astimezone(timezone.utc).replace(tzinfo=None)
     latest_run = db.query(ContractReminderRun).filter(
         ContractReminderRun.trigger == "schedule",
         ContractReminderRun.run_date == local_now.date(),
-    ).order_by(ContractReminderRun.started_at.desc(), ContractReminderRun.id.desc()).first()
-    if latest_run and latest_run.started_at and latest_run.started_at >= scheduled_utc:
+    ).order_by(ContractReminderRun.id.desc()).first()
+    if latest_run and latest_run.scheduled_time == send_time:
         return False, setting, local_now
     return True, setting, local_now

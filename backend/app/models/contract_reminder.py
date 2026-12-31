@@ -70,6 +70,7 @@ class ContractReminderRun(Base):
     id = Column(Integer, primary_key=True, index=True)
     trigger = Column(String(20), nullable=False, default="schedule", index=True)
     run_date = Column(Date, nullable=False, index=True)
+    scheduled_time = Column(String(5), nullable=True)
     started_at = Column(DateTime, server_default=func.now())
     finished_at = Column(DateTime, nullable=True)
     status = Column(String(20), nullable=False, default="running")

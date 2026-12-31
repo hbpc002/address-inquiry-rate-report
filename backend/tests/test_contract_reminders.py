@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
+from openpyxl.utils.datetime import to_excel
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("DATABASE_URL", "postgresql://postgres:admin123%40kf@localhost:5432/schedule_test")
@@ -156,7 +157,9 @@ def test_worker_runs_once_per_day_when_enabled():
         assert service.worker_should_run(db, now=before)[0] is False
         assert service.worker_should_run(db, now=now)[0] is True
 
-        db.add(ContractReminderRun(trigger="schedule", run_date=date(2026, 3, 1), status="success"))
+        db.add(ContractReminderRun(
+            trigger="schedule", run_date=date(2026, 3, 1), scheduled_time="09:00", status="success",
+        ))
         db.commit()
         assert service.worker_should_run(db, now=now)[0] is False
     finally:
@@ -170,8 +173,9 @@ def test_worker_reruns_when_daily_send_time_changes():
         setting.enabled = True
         setting.send_time = "10:30"
         db.add(ContractReminderRun(
-            trigger="schedule", run_date=date(2026, 3, 1), status="success",
-            started_at=datetime(2026, 3, 1, 2, 30),
+            trigger="schedule", run_date=date(2026, 3, 1), scheduled_time="10:30", status="success",
+            # 故意写入服务器本地时间风格的 started_at，验证判断不再依赖时间戳时区。
+            started_at=datetime(2026, 3, 1, 10, 30),
         ))
         db.commit()
 
@@ -184,14 +188,64 @@ def test_worker_reruns_when_daily_send_time_changes():
         at_new_time = datetime(2026, 3, 1, 10, 32, tzinfo=ZoneInfo("Asia/Shanghai"))
         assert service.worker_should_run(db, now=at_new_time)[0] is True
 
-        db.add(ContractReminderRun(
-            trigger="schedule", run_date=date(2026, 3, 1), status="success",
-            started_at=datetime(2026, 3, 1, 2, 32),
-        ))
-        db.commit()
+        result = service.run_due_reminders(db, trigger="schedule", now=at_new_time)
+        assert result["status"] == "success"
+        latest_run = db.query(ContractReminderRun).order_by(ContractReminderRun.id.desc()).first()
+        assert latest_run.scheduled_time == "10:32"
         assert service.worker_should_run(db, now=at_new_time)[0] is False
     finally:
         db.close()
+
+
+def test_worker_does_not_skip_legacy_run_without_scheduled_time():
+    db = SessionLocal()
+    try:
+        setting = service.get_settings_row(db)
+        setting.enabled = True
+        setting.send_time = "10:00"
+        db.add(ContractReminderRun(
+            trigger="schedule", run_date=date(2026, 3, 1), status="success",
+            started_at=datetime(2026, 3, 1, 10, 0),
+        ))
+        db.commit()
+        now = datetime(2026, 3, 1, 10, 1, tzinfo=ZoneInfo("Asia/Shanghai"))
+        assert service.worker_should_run(db, now=now)[0] is True
+    finally:
+        db.close()
+
+
+def test_excel_serial_start_date_import_and_edit_preserves_value():
+    start_serial = to_excel(datetime(2023, 5, 23))
+    content = _make_upload([{
+        "seq": 1, "name": "日期员工", "contract_start_date": start_serial,
+        "contract_end_time": "2026-12-31", "id_card": "450100199001010099",
+    }])
+    parsed = parse_roster_workbook(content)
+    assert parsed["valid_rows"] == 1
+    data = parsed["rows"][0]["data"]
+    assert data["contract_start_date"] == "2023-05-23"
+    assert parse_contract_end(to_excel(datetime(2026, 12, 31))) == (
+        "fixed", date(2026, 12, 31), "2026-12-31",
+    )
+
+    db = SessionLocal()
+    try:
+        entry = ContractRosterEntry(**derive_entry_fields(data))
+        db.add(entry)
+        db.commit()
+        entry_id = entry.id
+    finally:
+        db.close()
+
+    resp = client.put(
+        f"/api/contract-reminders/entries/{entry_id}",
+        json={"data": {**data, "contract_end_time": "2027-01-15"}},
+    )
+    assert resp.status_code == 200, resp.text
+    resp = client.get("/api/contract-reminders/entries", params={"search": "日期员工"})
+    assert resp.status_code == 200
+    item = next(row for row in resp.json()["items"] if row["id"] == entry_id)
+    assert item["data"]["contract_start_date"] == "2023-05-23"
 
 
 def test_template_import_and_export_roundtrip():
