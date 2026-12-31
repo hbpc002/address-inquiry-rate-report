@@ -24,4 +24,5 @@ uploads/
 test_file/
 *.md
 *.xlsx
+!app/templates/contract_roster_template.xlsx
 *.xls
